@@ -83,7 +83,7 @@ internal class GameEngine(
         }
     }
 
-    fun advance(nowMillis: Long, softDropHeld: Boolean) {
+    fun advance(nowMillis: Long) {
         if (mode != Mode.PLAYING) {
             lastFrameMillis = nowMillis
             return
@@ -104,14 +104,10 @@ internal class GameEngine(
         }
         resolveReadySquares(sweepProgress)
 
-        val interval = if (softDropHeld) 60f else gravityIntervalMillis()
+        val interval = gravityIntervalMillis()
         while (gravityElapsed >= interval && mode == Mode.PLAYING) {
             gravityElapsed -= interval
-            if (softDropHeld && canPlace(currentPiece!!.x, currentPiece!!.y + 1, currentPiece!!.colors)) {
-                moveDown(manual = true)
-            } else {
-                moveDown(manual = false)
-            }
+            moveDown()
         }
     }
 
@@ -125,6 +121,12 @@ internal class GameEngine(
         val falling = currentPiece ?: return
         val colors = falling.colors
         currentPiece = falling.copy(colors = intArrayOf(colors[2], colors[0], colors[3], colors[1]))
+    }
+
+    fun rotateCounterClockwise() {
+        val falling = currentPiece ?: return
+        val colors = falling.colors
+        currentPiece = falling.copy(colors = intArrayOf(colors[1], colors[3], colors[0], colors[2]))
     }
 
     fun swapColors() {
@@ -145,11 +147,10 @@ internal class GameEngine(
 
     private fun sweepDurationMillis(): Float = BEATS_PER_SWEEP * 60_000f / bpm
 
-    private fun moveDown(manual: Boolean) {
+    private fun moveDown() {
         val falling = currentPiece ?: return
         if (canPlace(falling.x, falling.y + 1, falling.colors)) {
             currentPiece = falling.copy(y = falling.y + 1)
-            if (manual) addScore(1)
         } else {
             lockPiece()
         }

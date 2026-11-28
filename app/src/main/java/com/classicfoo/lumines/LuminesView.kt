@@ -8,12 +8,26 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 internal class LuminesView(context: Context) : View(context) {
+    private enum class GestureAxis { UNDECIDED, HORIZONTAL, VERTICAL }
+
+    private enum class GameAction {
+        MOVE_LEFT,
+        MOVE_RIGHT,
+        ROTATE_LEFT,
+        ROTATE_RIGHT,
+        HARD_DROP,
+        SWAP_COLORS,
+        PAUSE,
+        RESUME,
+        START,
+    }
+
     companion object {
         private const val BACKGROUND = 0xFF090B16.toInt()
         private const val PANEL = 0xFF101528.toInt()
@@ -43,16 +57,25 @@ internal class LuminesView(context: Context) : View(context) {
     private var boardTop = 0f
     private var boardRight = 0f
     private var boardBottom = 0f
-    private var softDropHeld = false
     private var pointerDown = false
     private var multiTouch = false
+    private var activeGesture = false
+    private var pauseGesture = false
     private var lifecyclePausedGame = false
+    private var gestureAxis = GestureAxis.UNDECIDED
     private var downX = 0f
     private var downY = 0f
+    private var gestureOriginX = 0f
+    private var gesturePieceColors: IntArray? = null
     private var downAtMillis = 0L
     private var multiDownAtMillis = 0L
     private var maxTravel = 0f
-    private var softDropRunnable: Runnable? = null
+    private var axisLockDistance = 0f
+    private var horizontalStepDistance = 0f
+    private var rotateSwipeDistance = 0f
+    private var dropSwipeDistance = 0f
+    private var verticalActionTaken = false
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     init {
         isFocusable = true
@@ -62,7 +85,7 @@ internal class LuminesView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = SystemClock.uptimeMillis()
-        engine.advance(now, softDropHeld)
+        engine.advance(now)
         canvas.drawColor(BACKGROUND)
         calculateBoardGeometry()
         drawAmbientGrid(canvas)
@@ -232,7 +255,7 @@ internal class LuminesView(context: Context) : View(context) {
     private fun drawFooter(canvas: Canvas) {
         val y = height * 0.965f
         val size = height * 0.0135f
-        val help = "SWIPE  ← →  MOVE     ↑  TURN     ↓  DROP     HOLD  SOFT DROP     2-FINGER TAP  SWAP"
+        val help = "DRAG  ← →  MOVE    TAP LEFT/RIGHT  TURN    SWIPE  ↑  TURN  /  ↓  DROP    2-FINGER  SWAP"
         drawText(canvas, help, width * 0.5f, y, size, MUTED, Paint.Align.CENTER, bold = true)
         drawText(canvas, "LEVEL ${engine.level}    ·    SWEEP ${engine.completedSweeps + 1}    ·    ${engine.bpm} BPM", width * 0.5f, boardTop - height * 0.022f, height * 0.012f, MUTED, Paint.Align.CENTER, bold = true)
     }
@@ -303,66 +326,72 @@ internal class LuminesView(context: Context) : View(context) {
                 downY = event.y
                 downAtMillis = SystemClock.uptimeMillis()
                 maxTravel = 0f
-                beginSoftDropTimer()
+                gestureAxis = GestureAxis.UNDECIDED
+                verticalActionTaken = false
+                pauseGesture = isPauseHit(downX, downY)
+                activeGesture = engine.mode == GameEngine.Mode.PLAYING && isPlayGestureZone(downX, downY)
+                if (width > 0 && height > 0) calculateBoardGeometry()
+                gestureOriginX = downX
+                val piece = engine.piece
+                gesturePieceColors = piece?.colors
+                axisLockDistance = max(touchSlop * 1.6f, cellSize * 0.32f)
+                horizontalStepDistance = max(touchSlop * 3f, cellSize * 0.9f)
+                val density = resources.displayMetrics.density
+                rotateSwipeDistance = max(cellSize, 32f * density)
+                dropSwipeDistance = max(cellSize * 1.2f, 44f * density)
                 return true
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                multiTouch = true
-                multiDownAtMillis = SystemClock.uptimeMillis()
-                maxTravel = 0f
-                cancelSoftDropTimer()
+                if (pointerDown && activeGesture && engine.mode == GameEngine.Mode.PLAYING) {
+                    multiTouch = true
+                    multiDownAtMillis = SystemClock.uptimeMillis()
+                    maxTravel = 0f
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (pointerDown && !multiTouch) {
-                    for (index in 0 until event.pointerCount) {
-                        maxTravel = max(maxTravel, max(abs(event.getX(index) - downX), abs(event.getY(index) - downY)))
-                    }
-                }
+                if (pointerDown && !multiTouch) updateGesture(event.x, event.y)
                 return true
             }
             MotionEvent.ACTION_POINTER_UP -> return true
             MotionEvent.ACTION_UP -> {
                 val now = SystemClock.uptimeMillis()
-                cancelSoftDropTimer()
-                val wasSoftDropping = softDropHeld
-                softDropHeld = false
+                if (pointerDown && !multiTouch) updateGesture(event.x, event.y)
+                val wasMultiTouch = multiTouch
+                val hadPlayGesture = activeGesture
+                val hadPauseGesture = pauseGesture
+                val tapDuration = now - downAtMillis
+                val multiTapDuration = now - multiDownAtMillis
                 pointerDown = false
                 val x = event.x
                 val y = event.y
                 if (engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.GAME_OVER) {
-                    if (!multiTouch) engine.start(now)
-                } else if (isPauseHit(x, y) || isPauseHit(downX, downY)) {
-                    if (engine.mode == GameEngine.Mode.PLAYING) engine.pause() else if (engine.mode == GameEngine.Mode.PAUSED) engine.resume(now)
+                    if (!wasMultiTouch) perform(GameAction.START, now)
+                } else if (hadPauseGesture || (isPauseHit(x, y) && maxTravel < axisLockDistance) || isPauseHit(downX, downY)) {
+                    if (engine.mode == GameEngine.Mode.PLAYING) perform(GameAction.PAUSE, now)
+                    else if (engine.mode == GameEngine.Mode.PAUSED) perform(GameAction.RESUME, now)
                 } else if (engine.mode == GameEngine.Mode.PAUSED) {
-                    engine.resume(now)
+                    if (!wasMultiTouch) perform(GameAction.RESUME, now)
                 } else if (engine.mode == GameEngine.Mode.PLAYING) {
-                    val dx = x - downX
-                    val dy = y - downY
-                    val threshold = max(cellSize * 0.68f, 28f)
-                    if (multiTouch) {
-                        val duration = now - multiDownAtMillis
-                        if (duration < 500L) engine.swapColors()
-                    } else if (!wasSoftDropping && abs(dx) > threshold && abs(dx) > abs(dy) * 1.15f) {
-                        val steps = (abs(dx) / max(cellSize * 0.78f, 25f)).roundToInt().coerceIn(1, 12)
-                        repeat(steps) { engine.moveHorizontal(if (dx > 0f) 1 else -1) }
-                    } else if (!wasSoftDropping && dy < -threshold && abs(dy) > abs(dx)) {
-                        engine.rotateClockwise()
-                    } else if (!wasSoftDropping && dy > threshold && abs(dy) > abs(dx)) {
-                        engine.hardDrop()
-                    } else if (!wasSoftDropping && now - downAtMillis < 500L && maxTravel < threshold) {
-                        engine.rotateClockwise()
+                    if (wasMultiTouch) {
+                        if (hadPlayGesture && multiTapDuration < 500L) perform(GameAction.SWAP_COLORS, now)
+                    } else if (hadPlayGesture && gestureAxis == GestureAxis.UNDECIDED &&
+                        tapDuration < 450L && maxTravel < axisLockDistance
+                    ) {
+                        perform(if (downX < width * 0.5f) GameAction.ROTATE_LEFT else GameAction.ROTATE_RIGHT, now)
                     }
                 }
                 multiTouch = false
+                activeGesture = false
+                pauseGesture = false
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 pointerDown = false
                 multiTouch = false
-                softDropHeld = false
-                cancelSoftDropTimer()
+                activeGesture = false
+                pauseGesture = false
                 invalidate()
                 return true
             }
@@ -370,32 +399,87 @@ internal class LuminesView(context: Context) : View(context) {
         return true
     }
 
-    private fun beginSoftDropTimer() {
-        cancelSoftDropTimer()
-        if (engine.mode != GameEngine.Mode.PLAYING || !isBoardHit(downX, downY)) return
-        val runnable = Runnable {
-            if (pointerDown && !multiTouch && engine.mode == GameEngine.Mode.PLAYING) {
-                softDropHeld = true
-                invalidate()
+    private fun updateGesture(x: Float, y: Float) {
+        val dx = x - downX
+        val dy = y - downY
+        maxTravel = max(maxTravel, max(abs(dx), abs(dy)))
+        if (!activeGesture || multiTouch || engine.mode != GameEngine.Mode.PLAYING) return
+
+        if (gestureAxis == GestureAxis.UNDECIDED) {
+            if (maxTravel < axisLockDistance) return
+            gestureAxis = if (abs(dx) >= abs(dy)) GestureAxis.HORIZONTAL else GestureAxis.VERTICAL
+        }
+
+        when (gestureAxis) {
+            GestureAxis.UNDECIDED -> Unit
+            GestureAxis.HORIZONTAL -> moveTowardHorizontalPosition(x)
+            GestureAxis.VERTICAL -> if (!verticalActionTaken) {
+                if (dy <= -rotateSwipeDistance) {
+                    perform(GameAction.ROTATE_RIGHT)
+                    verticalActionTaken = true
+                } else if (dy >= dropSwipeDistance) {
+                    perform(GameAction.HARD_DROP)
+                    verticalActionTaken = true
+                }
             }
         }
-        softDropRunnable = runnable
-        postDelayed(runnable, 240L)
+        invalidate()
     }
 
-    private fun cancelSoftDropTimer() {
-        softDropRunnable?.let(::removeCallbacks)
-        softDropRunnable = null
+    private fun moveTowardHorizontalPosition(x: Float) {
+        var piece = engine.piece ?: return
+        if (piece.colors !== gesturePieceColors) {
+            gestureOriginX = x
+            gesturePieceColors = piece.colors
+            return
+        }
+
+        var guard = 0
+        while (abs(x - gestureOriginX) >= horizontalStepDistance && guard++ < GameEngine.COLUMNS) {
+            val direction = if (x > gestureOriginX) 1 else -1
+            perform(if (direction > 0) GameAction.MOVE_RIGHT else GameAction.MOVE_LEFT)
+            val moved = engine.piece ?: return
+            if (moved.colors !== gesturePieceColors) {
+                gestureOriginX = x
+                gesturePieceColors = moved.colors
+                return
+            }
+            if (moved.x == piece.x) {
+                gestureOriginX = x
+                return
+            }
+            piece = moved
+            gestureOriginX += direction * horizontalStepDistance
+        }
+    }
+
+    private fun perform(action: GameAction, nowMillis: Long = SystemClock.uptimeMillis()) {
+        when (action) {
+            GameAction.MOVE_LEFT -> engine.moveHorizontal(-1)
+            GameAction.MOVE_RIGHT -> engine.moveHorizontal(1)
+            GameAction.ROTATE_LEFT -> engine.rotateCounterClockwise()
+            GameAction.ROTATE_RIGHT -> engine.rotateClockwise()
+            GameAction.HARD_DROP -> engine.hardDrop()
+            GameAction.SWAP_COLORS -> engine.swapColors()
+            GameAction.PAUSE -> engine.pause()
+            GameAction.RESUME -> engine.resume(nowMillis)
+            GameAction.START -> engine.start(nowMillis)
+        }
     }
 
     private fun isPauseHit(x: Float, y: Float): Boolean = x >= width * 0.91f && y <= height * 0.115f
 
-    private fun isBoardHit(x: Float, y: Float): Boolean = x in boardLeft..boardRight && y in boardTop..boardBottom
+    private fun isPlayGestureZone(x: Float, y: Float): Boolean =
+        x in 0f..width.toFloat() && y >= height * 0.14f
 
     fun pauseForLifecycle() {
         if (engine.mode == GameEngine.Mode.PLAYING) {
             lifecyclePausedGame = true
-            engine.pause()
+            pointerDown = false
+            multiTouch = false
+            activeGesture = false
+            pauseGesture = false
+            perform(GameAction.PAUSE)
             invalidate()
         }
     }
@@ -403,7 +487,7 @@ internal class LuminesView(context: Context) : View(context) {
     fun resumeFromLifecycle() {
         if (lifecyclePausedGame) {
             lifecyclePausedGame = false
-            engine.resume(SystemClock.uptimeMillis())
+            perform(GameAction.RESUME, SystemClock.uptimeMillis())
             invalidate()
         }
     }
