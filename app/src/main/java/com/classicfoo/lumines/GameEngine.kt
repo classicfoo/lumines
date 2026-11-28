@@ -1,0 +1,301 @@
+package com.classicfoo.lumines
+
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.max
+
+internal class GameEngine(
+    initialBest: Int,
+    private val onBestChanged: (Int) -> Unit,
+) {
+    enum class Mode { INTRO, PLAYING, PAUSED, GAME_OVER }
+
+    data class Piece(val x: Int, val y: Int, val colors: IntArray)
+    private data class SquareMark(val x: Int, val y: Int, val color: Int, val sweep: Int)
+
+    companion object {
+        const val COLUMNS = 16
+        const val ROWS = 10
+        const val EMPTY = -1
+        const val CYAN = 0
+        const val PINK = 1
+        private const val START_BPM = 108
+        private const val MAX_BPM = 156
+        private const val BEATS_PER_SWEEP = 8
+    }
+
+    private val random = Random()
+    private val board = Array(ROWS) { IntArray(COLUMNS) { EMPTY } }
+    private val marks = mutableListOf<SquareMark>()
+    private var currentColors = randomColors()
+    private var nextColors = randomColors()
+    private var currentPiece: Piece? = null
+    private var gravityElapsed = 0f
+    private var sweepElapsed = 0f
+    private var lastFrameMillis = 0L
+    private var chainInSweep = 0
+
+    var mode = Mode.INTRO
+        private set
+    var score = 0
+        private set
+    var best = initialBest
+        private set
+    var completedSweeps = 0
+        private set
+    var squaresCleared = 0
+        private set
+    val level: Int get() = completedSweeps / 3 + 1
+    val bpm: Int get() = (START_BPM + (completedSweeps / 3) * 4).coerceAtMost(MAX_BPM)
+    val piece: Piece? get() = currentPiece
+    val previewColors: IntArray get() = nextColors
+    val sweepProgress: Float
+        get() = COLUMNS * (sweepElapsed / sweepDurationMillis()).coerceIn(0f, 1f)
+
+    fun cellAt(x: Int, y: Int): Int = if (x in 0 until COLUMNS && y in 0 until ROWS) board[y][x] else EMPTY
+
+    fun isMarked(x: Int, y: Int): Boolean = marks.any { x in it.x..it.x + 1 && y in it.y..it.y + 1 }
+
+    fun start(nowMillis: Long) {
+        for (row in board) row.fill(EMPTY)
+        marks.clear()
+        score = 0
+        completedSweeps = 0
+        squaresCleared = 0
+        chainInSweep = 0
+        sweepElapsed = 0f
+        gravityElapsed = 0f
+        currentColors = randomColors()
+        nextColors = randomColors()
+        lastFrameMillis = nowMillis
+        mode = Mode.PLAYING
+        spawnPiece()
+    }
+
+    fun pause() {
+        if (mode == Mode.PLAYING) mode = Mode.PAUSED
+    }
+
+    fun resume(nowMillis: Long) {
+        if (mode == Mode.PAUSED) {
+            mode = Mode.PLAYING
+            lastFrameMillis = nowMillis
+        }
+    }
+
+    fun advance(nowMillis: Long, softDropHeld: Boolean) {
+        if (mode != Mode.PLAYING) {
+            lastFrameMillis = nowMillis
+            return
+        }
+
+        val delta = (nowMillis - lastFrameMillis).coerceIn(0L, 100L).toFloat()
+        lastFrameMillis = nowMillis
+        sweepElapsed += delta
+        gravityElapsed += delta
+
+        var duration = sweepDurationMillis()
+        while (sweepElapsed >= duration && mode == Mode.PLAYING) {
+            sweepElapsed -= duration
+            resolveReadySquares(COLUMNS.toFloat())
+            completedSweeps += 1
+            chainInSweep = 0
+            duration = sweepDurationMillis()
+        }
+        resolveReadySquares(sweepProgress)
+
+        val interval = if (softDropHeld) 60f else gravityIntervalMillis()
+        while (gravityElapsed >= interval && mode == Mode.PLAYING) {
+            gravityElapsed -= interval
+            if (softDropHeld && canPlace(currentPiece!!.x, currentPiece!!.y + 1, currentPiece!!.colors)) {
+                moveDown(manual = true)
+            } else {
+                moveDown(manual = false)
+            }
+        }
+    }
+
+    fun moveHorizontal(direction: Int) {
+        val falling = currentPiece ?: return
+        val targetX = falling.x + direction.coerceIn(-1, 1)
+        if (canPlace(targetX, falling.y, falling.colors)) currentPiece = falling.copy(x = targetX)
+    }
+
+    fun rotateClockwise() {
+        val falling = currentPiece ?: return
+        val colors = falling.colors
+        currentPiece = falling.copy(colors = intArrayOf(colors[2], colors[0], colors[3], colors[1]))
+    }
+
+    fun swapColors() {
+        val falling = currentPiece ?: return
+        currentPiece = falling.copy(colors = IntArray(4) { 1 - falling.colors[it] })
+    }
+
+    fun hardDrop() {
+        val falling = currentPiece ?: return
+        var y = falling.y
+        while (canPlace(falling.x, y + 1, falling.colors)) y++
+        if (y > falling.y) addScore((y - falling.y) * 2)
+        currentPiece = falling.copy(y = y)
+        lockPiece()
+    }
+
+    private fun gravityIntervalMillis(): Float = max(170f, 800f - (level - 1) * 42f)
+
+    private fun sweepDurationMillis(): Float = BEATS_PER_SWEEP * 60_000f / bpm
+
+    private fun moveDown(manual: Boolean) {
+        val falling = currentPiece ?: return
+        if (canPlace(falling.x, falling.y + 1, falling.colors)) {
+            currentPiece = falling.copy(y = falling.y + 1)
+            if (manual) addScore(1)
+        } else {
+            lockPiece()
+        }
+    }
+
+    private fun spawnPiece() {
+        currentColors = nextColors
+        nextColors = randomColors()
+        val candidate = Piece(COLUMNS / 2 - 1, 0, currentColors.copyOf())
+        if (canPlace(candidate.x, candidate.y, candidate.colors)) {
+            currentPiece = candidate
+        } else {
+            currentPiece = null
+            mode = Mode.GAME_OVER
+        }
+    }
+
+    private fun lockPiece() {
+        val falling = currentPiece ?: return
+        for (dy in 0..1) {
+            for (dx in 0..1) {
+                val y = falling.y + dy
+                val x = falling.x + dx
+                if (y < 0) {
+                    currentPiece = null
+                    mode = Mode.GAME_OVER
+                    return
+                }
+                board[y][x] = falling.colors[dy * 2 + dx]
+            }
+        }
+        currentPiece = null
+        settleColumns()
+        refreshMarks(sweepProgress)
+        spawnPiece()
+    }
+
+    private fun canPlace(x: Int, y: Int, colors: IntArray): Boolean {
+        for (dy in 0..1) {
+            for (dx in 0..1) {
+                val bx = x + dx
+                val by = y + dy
+                if (bx !in 0 until COLUMNS) return false
+                if (by >= ROWS) return false
+                if (by >= 0 && board[by][bx] != EMPTY) return false
+            }
+        }
+        return true
+    }
+
+    private fun randomColors(): IntArray = IntArray(4) { random.nextInt(2) }
+
+    private fun settleColumns() {
+        for (x in 0 until COLUMNS) {
+            var writeY = ROWS - 1
+            for (readY in ROWS - 1 downTo 0) {
+                val color = board[readY][x]
+                if (color != EMPTY) board[writeY--][x] = color
+            }
+            while (writeY >= 0) board[writeY--][x] = EMPTY
+        }
+    }
+
+    private fun refreshMarks(progress: Float) {
+        val old = marks.associateBy { markKey(it.x, it.y) }
+        val found = mutableListOf<SquareMark>()
+        for (y in 0 until ROWS - 1) {
+            for (x in 0 until COLUMNS - 1) {
+                val color = board[y][x]
+                if (color != EMPTY && board[y][x + 1] == color &&
+                    board[y + 1][x] == color && board[y + 1][x + 1] == color
+                ) {
+                    val prior = old[markKey(x, y)]
+                    val eligibleSweep = prior?.sweep ?: if (x + 2f <= progress) completedSweeps + 1 else completedSweeps
+                    found += SquareMark(x, y, color, eligibleSweep)
+                }
+            }
+        }
+        marks.clear()
+        marks.addAll(found)
+    }
+
+    private fun resolveReadySquares(progress: Float) {
+        var guard = 0
+        while (guard++ < ROWS * COLUMNS) {
+            refreshMarks(progress)
+            val ready = connectedGroups().firstOrNull { group ->
+                group.all { it.sweep <= completedSweeps } &&
+                    progress >= (group.maxOfOrNull { it.x + 2 } ?: COLUMNS).toFloat()
+            } ?: return
+
+            val removed = HashSet<Int>()
+            for (mark in ready) {
+                for (dy in 0..1) for (dx in 0..1) removed += (mark.y + dy) * COLUMNS + mark.x + dx
+            }
+            for (index in removed) board[index / COLUMNS][index % COLUMNS] = EMPTY
+            marks.removeAll(ready.toSet())
+            settleColumns()
+
+            val squareCount = ready.size
+            squaresCleared += squareCount
+            chainInSweep += 1
+            val combo = if (squareCount >= 4) (squareCount - 3) * 200 else 0
+            addScore(squareCount * 100 + removed.size * 20 + combo + (chainInSweep - 1) * 75)
+        }
+    }
+
+    private fun addScore(points: Int) {
+        score += points
+        if (score > best) {
+            best = score
+            onBestChanged(best)
+        }
+    }
+
+    private fun connectedGroups(): List<List<SquareMark>> {
+        if (marks.isEmpty()) return emptyList()
+        val visited = BooleanArray(marks.size)
+        val groups = mutableListOf<List<SquareMark>>()
+        for (start in marks.indices) {
+            if (visited[start]) continue
+            val queue = ArrayDeque<Int>()
+            val group = mutableListOf<SquareMark>()
+            queue.addLast(start)
+            visited[start] = true
+            while (queue.isNotEmpty()) {
+                val current = queue.removeFirst()
+                val a = marks[current]
+                group += a
+                for (other in marks.indices) {
+                    if (!visited[other] && squaresTouch(a, marks[other])) {
+                        visited[other] = true
+                        queue.addLast(other)
+                    }
+                }
+            }
+            groups += group
+        }
+        return groups
+    }
+
+    private fun squaresTouch(a: SquareMark, b: SquareMark): Boolean {
+        val dx = abs(a.x - b.x)
+        val dy = abs(a.y - b.y)
+        return max(0, dx - 1) + max(0, dy - 1) <= 1
+    }
+
+    private fun markKey(x: Int, y: Int): Int = y * COLUMNS + x
+}
