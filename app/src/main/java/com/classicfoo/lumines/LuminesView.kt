@@ -257,7 +257,8 @@ internal class LuminesView(context: Context) : View(context) {
         val size = height * 0.0135f
         val help = "DRAG  ← →  MOVE    TAP LEFT/RIGHT  TURN    SWIPE  ↑  TURN  /  ↓  DROP    2-FINGER  SWAP"
         drawText(canvas, help, width * 0.5f, y, size, MUTED, Paint.Align.CENTER, bold = true)
-        drawText(canvas, "LEVEL ${engine.level}    ·    SWEEP ${engine.completedSweeps + 1}    ·    ${engine.bpm} BPM", width * 0.5f, boardTop - height * 0.022f, height * 0.012f, MUTED, Paint.Align.CENTER, bold = true)
+        val comboLabel = if (engine.comboStreak > 0) "    ·    COMBO ×${engine.comboStreak}" else ""
+        drawText(canvas, "LEVEL ${engine.level}    ·    SWEEP ${engine.completedSweeps + 1}    ·    ${engine.bpm} BPM$comboLabel", width * 0.5f, boardTop - height * 0.022f, height * 0.012f, MUTED, Paint.Align.CENTER, bold = true)
     }
 
     private fun drawMark(canvas: Canvas, left: Float, top: Float, size: Float) {
@@ -295,7 +296,7 @@ internal class LuminesView(context: Context) : View(context) {
         drawText(canvas, title, width * 0.5f, top + cardHeight * 0.47f, height * 0.047f, WHITE, Paint.Align.CENTER, bold = true)
         drawText(canvas, subtitle, width * 0.5f, top + cardHeight * 0.63f, height * 0.019f, if (intro) CYAN else MUTED, Paint.Align.CENTER, bold = true)
         if (intro) {
-            drawText(canvas, "Build 2×2 matches before the scan; connect same-colour squares for combos.", width * 0.5f, top + cardHeight * 0.76f, height * 0.015f, MUTED, Paint.Align.CENTER, bold = false)
+            drawText(canvas, "Build squares behind the scan; clear 4+ in one pass to start a combo.", width * 0.5f, top + cardHeight * 0.76f, height * 0.015f, MUTED, Paint.Align.CENTER, bold = false)
         }
         drawText(canvas, prompt.uppercase(), width * 0.5f, top + cardHeight * 0.89f, height * 0.018f, GOLD, Paint.Align.CENTER, bold = true)
     }

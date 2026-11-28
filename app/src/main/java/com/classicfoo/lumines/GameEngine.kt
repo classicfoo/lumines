@@ -33,7 +33,7 @@ internal class GameEngine(
     private var gravityElapsed = 0f
     private var sweepElapsed = 0f
     private var lastFrameMillis = 0L
-    private var chainInSweep = 0
+    private var squaresClearedThisSweep = 0
 
     var mode = Mode.INTRO
         private set
@@ -44,6 +44,8 @@ internal class GameEngine(
     var completedSweeps = 0
         private set
     var squaresCleared = 0
+        private set
+    var comboStreak = 0
         private set
     val level: Int get() = completedSweeps / 3 + 1
     val bpm: Int get() = (START_BPM + (completedSweeps / 3) * 4).coerceAtMost(MAX_BPM)
@@ -62,7 +64,8 @@ internal class GameEngine(
         score = 0
         completedSweeps = 0
         squaresCleared = 0
-        chainInSweep = 0
+        squaresClearedThisSweep = 0
+        comboStreak = 0
         sweepElapsed = 0f
         gravityElapsed = 0f
         currentColors = randomColors()
@@ -98,8 +101,8 @@ internal class GameEngine(
         while (sweepElapsed >= duration && mode == Mode.PLAYING) {
             sweepElapsed -= duration
             resolveReadySquares(COLUMNS.toFloat())
+            finishSweep()
             completedSweeps += 1
-            chainInSweep = 0
             duration = sweepDurationMillis()
         }
         resolveReadySquares(sweepProgress)
@@ -146,6 +149,16 @@ internal class GameEngine(
     private fun gravityIntervalMillis(): Float = max(170f, 800f - (level - 1) * 42f)
 
     private fun sweepDurationMillis(): Float = BEATS_PER_SWEEP * 60_000f / bpm
+
+    private fun finishSweep() {
+        if (squaresClearedThisSweep >= 4) {
+            comboStreak += 1
+            addScore(250 + (comboStreak - 1) * 60)
+        } else {
+            comboStreak = 0
+        }
+        squaresClearedThisSweep = 0
+    }
 
     private fun moveDown() {
         val falling = currentPiece ?: return
@@ -252,9 +265,8 @@ internal class GameEngine(
 
             val squareCount = ready.size
             squaresCleared += squareCount
-            chainInSweep += 1
-            val combo = if (squareCount >= 4) (squareCount - 3) * 200 else 0
-            addScore(squareCount * 100 + removed.size * 20 + combo + (chainInSweep - 1) * 75)
+            squaresClearedThisSweep += squareCount
+            addScore(squareCount * 100 + removed.size * 20)
         }
     }
 

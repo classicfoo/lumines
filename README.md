@@ -10,9 +10,9 @@ A small, native Kotlin puzzle game for Android, inspired by the reference projec
 - Tap with two fingers to swap the block's colors.
 - Tap the pause icon at the top right to pause.
 
-Build same-color 2×2 squares in the 16×10 field. A square clears when the scan line crosses it. Matches made behind the line wait for its next pass. The tempo rises every three sweeps, and larger clears earn a combo bonus. Your best score is saved on the device.
+Build same-color 2×2 squares in the 16×10 field. A square clears when the scan line crosses it. Matches made behind the line wait for its next pass. The tempo rises every three sweeps. Clear four or more 2×2 matches in one sweep to start a combo streak; do it again on the next sweep to extend it. Your best score is saved on the device.
 
-Connect touching matches of the same color to clear them as a combo. Checkerboard stacks are harder to clear, so look for matching pairs when placing blocks.
+Making squares just behind the scan gives you time to add matches before it reaches them. Checkerboard stacks are harder to clear, so look for matching pairs when placing blocks.
 
 ## Build
 
