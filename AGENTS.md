@@ -15,5 +15,7 @@ The project-local skill copies live in `.agents/skills/`. Read the relevant guid
 - Board rules and matching: `.agents/skills/puzzle/SKILL.md`, plus `references/board-and-resolution.md`
 - Game feel and feedback: `.agents/skills/game-feel/SKILL.md`
 - HUD, layout, and menus: `.agents/skills/game-ui-ux/SKILL.md`
+- Sound effects and volume controls: `.agents/skills/audio-design/SKILL.md`
+- Visual assets and style consistency: `.agents/skills/create-game-assets/SKILL.md`
 
-These were copied from the installed Codex skill pack because neither Lumines checkout contained its own skill files.
+These selected cross-engine guides were copied from the upstream `gamedev-skills/awesome-gamedev-agent-skills` collection. Source commit and license are recorded in `.agents/skills/UPSTREAM.md`.

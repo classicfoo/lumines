@@ -7,10 +7,24 @@ import kotlin.math.max
 internal class GameEngine(
     initialBest: Int,
     private val onBestChanged: (Int) -> Unit,
+    private val onEvent: (Event) -> Unit = {},
 ) {
     enum class Mode { INTRO, PLAYING, PAUSED, GAME_OVER }
 
     data class Piece(val x: Int, val y: Int, val colors: IntArray)
+    data class MarkedSquare(val x: Int, val y: Int, val color: Int)
+    data class BoardCell(val x: Int, val y: Int, val color: Int)
+    enum class EventType { STARTED, PAUSED, RESUMED, MOVED, ROTATED, SWAPPED, HARD_DROPPED, LOCKED, CLEARED, SWEEP, GAME_OVER }
+    data class Event(
+        val type: EventType,
+        val x: Int = 0,
+        val y: Int = 0,
+        val colors: IntArray = intArrayOf(),
+        val cells: List<BoardCell> = emptyList(),
+        val value: Int = 0,
+        val combo: Int = 0,
+        val points: Int = 0,
+    )
     private data class SquareMark(val x: Int, val y: Int, val color: Int, val sweep: Int)
 
     companion object {
@@ -58,6 +72,15 @@ internal class GameEngine(
 
     fun isMarked(x: Int, y: Int): Boolean = marks.any { x in it.x..it.x + 1 && y in it.y..it.y + 1 }
 
+    fun markedSquares(): List<MarkedSquare> = marks.map { MarkedSquare(it.x, it.y, it.color) }
+
+    fun projectedLandingY(): Int {
+        val falling = currentPiece ?: return 0
+        var landingY = falling.y
+        while (canPlace(falling.x, landingY + 1, falling.colors)) landingY++
+        return landingY
+    }
+
     fun start(nowMillis: Long) {
         for (row in board) row.fill(EMPTY)
         marks.clear()
@@ -73,16 +96,21 @@ internal class GameEngine(
         lastFrameMillis = nowMillis
         mode = Mode.PLAYING
         spawnPiece()
+        onEvent(Event(EventType.STARTED))
     }
 
     fun pause() {
-        if (mode == Mode.PLAYING) mode = Mode.PAUSED
+        if (mode == Mode.PLAYING) {
+            mode = Mode.PAUSED
+            onEvent(Event(EventType.PAUSED))
+        }
     }
 
     fun resume(nowMillis: Long) {
         if (mode == Mode.PAUSED) {
             mode = Mode.PLAYING
             lastFrameMillis = nowMillis
+            onEvent(Event(EventType.RESUMED))
         }
     }
 
@@ -116,34 +144,45 @@ internal class GameEngine(
 
     fun moveHorizontal(direction: Int) {
         val falling = currentPiece ?: return
-        val targetX = falling.x + direction.coerceIn(-1, 1)
-        if (canPlace(targetX, falling.y, falling.colors)) currentPiece = falling.copy(x = targetX)
+        val step = direction.coerceIn(-1, 1)
+        val targetX = falling.x + step
+        if (canPlace(targetX, falling.y, falling.colors)) {
+            currentPiece = falling.copy(x = targetX)
+            onEvent(Event(EventType.MOVED, x = targetX, y = falling.y, value = step))
+        }
     }
 
     fun rotateClockwise() {
         val falling = currentPiece ?: return
         val colors = falling.colors
         currentPiece = falling.copy(colors = intArrayOf(colors[2], colors[0], colors[3], colors[1]))
+        onEvent(Event(EventType.ROTATED, x = falling.x, y = falling.y, value = 1))
     }
 
     fun rotateCounterClockwise() {
         val falling = currentPiece ?: return
         val colors = falling.colors
         currentPiece = falling.copy(colors = intArrayOf(colors[1], colors[3], colors[0], colors[2]))
+        onEvent(Event(EventType.ROTATED, x = falling.x, y = falling.y, value = -1))
     }
 
     fun swapColors() {
         val falling = currentPiece ?: return
         currentPiece = falling.copy(colors = IntArray(4) { 1 - falling.colors[it] })
+        onEvent(Event(EventType.SWAPPED, x = falling.x, y = falling.y))
     }
 
     fun hardDrop() {
         val falling = currentPiece ?: return
         var y = falling.y
         while (canPlace(falling.x, y + 1, falling.colors)) y++
-        if (y > falling.y) addScore((y - falling.y) * 2)
+        val didDrop = y > falling.y
+        if (didDrop) {
+            addScore((y - falling.y) * 2)
+            onEvent(Event(EventType.HARD_DROPPED, x = falling.x, y = y, colors = falling.colors.copyOf(), value = y - falling.y))
+        }
         currentPiece = falling.copy(y = y)
-        lockPiece()
+        lockPiece(hardDrop = didDrop)
     }
 
     private fun gravityIntervalMillis(): Float = max(170f, 800f - (level - 1) * 42f)
@@ -157,6 +196,7 @@ internal class GameEngine(
         } else {
             comboStreak = 0
         }
+        onEvent(Event(EventType.SWEEP, value = squaresClearedThisSweep, combo = comboStreak))
         squaresClearedThisSweep = 0
     }
 
@@ -177,11 +217,11 @@ internal class GameEngine(
             currentPiece = candidate
         } else {
             currentPiece = null
-            mode = Mode.GAME_OVER
+            enterGameOver()
         }
     }
 
-    private fun lockPiece() {
+    private fun lockPiece(hardDrop: Boolean = false) {
         val falling = currentPiece ?: return
         for (dy in 0..1) {
             for (dx in 0..1) {
@@ -189,7 +229,7 @@ internal class GameEngine(
                 val x = falling.x + dx
                 if (y < 0) {
                     currentPiece = null
-                    mode = Mode.GAME_OVER
+                    enterGameOver()
                     return
                 }
                 board[y][x] = falling.colors[dy * 2 + dx]
@@ -198,6 +238,7 @@ internal class GameEngine(
         currentPiece = null
         settleColumns()
         refreshMarks(sweepProgress)
+        onEvent(Event(EventType.LOCKED, x = falling.x, y = falling.y, colors = falling.colors.copyOf(), value = if (hardDrop) 1 else 0))
         spawnPiece()
     }
 
@@ -259,6 +300,11 @@ internal class GameEngine(
             for (mark in ready) {
                 for (dy in 0..1) for (dx in 0..1) removed += (mark.y + dy) * COLUMNS + mark.x + dx
             }
+            val clearedCells = removed.map { index ->
+                val y = index / COLUMNS
+                val x = index % COLUMNS
+                BoardCell(x, y, board[y][x])
+            }
             for (index in removed) board[index / COLUMNS][index % COLUMNS] = EMPTY
             marks.removeAll(ready.toSet())
             settleColumns()
@@ -266,7 +312,9 @@ internal class GameEngine(
             val squareCount = ready.size
             squaresCleared += squareCount
             squaresClearedThisSweep += squareCount
-            addScore(squareCount * 100 + removed.size * 20)
+            val points = squareCount * 100 + removed.size * 20
+            addScore(points)
+            onEvent(Event(EventType.CLEARED, cells = clearedCells, value = squareCount, points = points))
         }
     }
 
@@ -275,6 +323,13 @@ internal class GameEngine(
         if (score > best) {
             best = score
             onBestChanged(best)
+        }
+    }
+
+    private fun enterGameOver() {
+        if (mode != Mode.GAME_OVER) {
+            mode = Mode.GAME_OVER
+            onEvent(Event(EventType.GAME_OVER))
         }
     }
 
