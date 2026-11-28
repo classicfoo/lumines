@@ -4,11 +4,13 @@ A small, native Kotlin puzzle game for Android, inspired by the reference projec
 
 ## Play
 
+- Tap **Play** on the title screen to begin. Settings includes a separate touch-controls tutorial.
 - Drag left or right anywhere in the play area to move the falling block.
 - Tap the left or right half of the screen to turn that way, swipe up to turn clockwise, or swipe down to hard drop.
 - Tap with two fingers to swap the block's colors.
 - Tap the gear to open Settings, or the pause icon to pause or resume.
 - In Settings, turn effects on or off, set their volume, and reduce motion.
+- Restarting from the pause menu asks for confirmation.
 
 Build same-color 2×2 squares in the 16×10 field. Marked squares now have a bright gold frame and target marker, so it's easier to tell which blocks the scan will clear. A square clears when the scan line crosses it. Matches made behind the line wait for its next pass. The tempo rises every three sweeps. Clear four or more 2×2 matches in one sweep to start a combo streak; do it again on the next sweep to extend it. Your best score is saved on the device.
 

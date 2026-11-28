@@ -27,7 +27,7 @@ internal class LuminesView(context: Context) : View(context) {
         private const val PANEL = 0xFF121A2D.toInt()
         private const val PANEL_LIGHT = 0xFF1A2540.toInt()
         private const val BOARD = 0xFF090F1E.toInt()
-        private const val EMPTY_CELL = 0xFF141E33.toInt()
+        private const val EMPTY_CELL = 0xFF0D1525.toInt()
         private const val CYAN = 0xFF55E8FF.toInt()
         private const val PINK = 0xFFFF67BF.toInt()
         private const val WHITE = 0xFFF4F7FF.toInt()
@@ -81,16 +81,23 @@ internal class LuminesView(context: Context) : View(context) {
     private val headerSettingsHit = RectF()
     private val headerPauseHit = RectF()
     private val startHit = RectF()
+    private val titleSettingsHit = RectF()
     private val resumeHit = RectF()
     private val pauseSettingsHit = RectF()
     private val restartHit = RectF()
+    private val restartConfirmCancelHit = RectF()
+    private val restartConfirmHit = RectF()
     private val settingsDoneHit = RectF()
+    private val settingsTutorialHit = RectF()
+    private val tutorialBackHit = RectF()
     private val sfxToggleHit = RectF()
     private val motionToggleHit = RectF()
     private val volumeHit = RectF()
     private val volumeTrack = RectF()
 
     private var settingsOpen = false
+    private var tutorialOpen = false
+    private var restartConfirmOpen = false
     private var resumeAfterSettings = false
     private var pointerDown = false
     private var multiTouch = false
@@ -145,33 +152,50 @@ internal class LuminesView(context: Context) : View(context) {
         calculateHeaderHitTargets()
 
         drawBackdrop(canvas, now)
-        drawHeader(canvas, now)
-        drawBoard(canvas, now)
-        drawFooter(canvas)
 
         if (settingsOpen) {
-            drawSettingsOverlay(canvas, now)
+            if (engine.mode != GameEngine.Mode.INTRO) {
+                drawHeader(canvas, now)
+                drawBoard(canvas, now)
+                drawFooter(canvas)
+            }
+            if (tutorialOpen) drawTutorialOverlay(canvas, now) else drawSettingsOverlay(canvas, now)
         } else {
             when (engine.mode) {
-                GameEngine.Mode.INTRO -> drawIntroOverlay(canvas, now)
-                GameEngine.Mode.PAUSED -> drawPauseOverlay(canvas, now)
-                GameEngine.Mode.GAME_OVER -> drawGameOverOverlay(canvas, now)
-                GameEngine.Mode.PLAYING -> Unit
+                GameEngine.Mode.INTRO -> drawTitleScreen(canvas, now)
+                GameEngine.Mode.PLAYING -> {
+                    drawHeader(canvas, now)
+                    drawBoard(canvas, now)
+                    drawFooter(canvas)
+                }
+                GameEngine.Mode.PAUSED -> {
+                    drawHeader(canvas, now)
+                    drawBoard(canvas, now)
+                    drawFooter(canvas)
+                    drawPauseOverlay(canvas, now)
+                    if (restartConfirmOpen) drawRestartConfirmation(canvas, now)
+                }
+                GameEngine.Mode.GAME_OVER -> {
+                    drawHeader(canvas, now)
+                    drawBoard(canvas, now)
+                    drawFooter(canvas)
+                    drawGameOverOverlay(canvas, now)
+                }
             }
         }
-        drawToast(canvas, now)
+        if (!settingsOpen && engine.mode != GameEngine.Mode.INTRO) drawToast(canvas, now)
         postInvalidateDelayed(if (engine.mode == GameEngine.Mode.PLAYING) 16L else 32L)
     }
 
     private fun calculateBoardGeometry() {
         if (width <= 0 || height <= 0) return
-        val usableCellWidth = width * 0.82f / GameEngine.COLUMNS
-        val usableCellHeight = height * 0.77f / GameEngine.ROWS
+        val usableCellWidth = width * 0.84f / GameEngine.COLUMNS
+        val usableCellHeight = height * 0.82f / GameEngine.ROWS
         cellSize = min(usableCellWidth, usableCellHeight).coerceAtLeast(1f)
         val boardWidth = cellSize * GameEngine.COLUMNS
         val boardHeight = cellSize * GameEngine.ROWS
         boardLeft = (width - boardWidth) * 0.5f
-        boardTop = (height - boardHeight) * 0.53f
+        boardTop = height * 0.105f
         boardRight = boardLeft + boardWidth
         boardBottom = boardTop + boardHeight
     }
@@ -181,22 +205,15 @@ internal class LuminesView(context: Context) : View(context) {
         val size = max(h * 0.09f, 36f * resources.displayMetrics.density)
         val settingsX = width * 0.91f
         val pauseX = width * 0.972f
-        val centerY = h * 0.066f
+        val centerY = h * 0.054f
         headerSettingsHit.set(settingsX - size * 0.5f, centerY - size * 0.5f, settingsX + size * 0.5f, centerY + size * 0.5f)
         headerPauseHit.set(pauseX - size * 0.5f, centerY - size * 0.5f, pauseX + size * 0.5f, centerY + size * 0.5f)
+        val titleButtonWidth = min(width * 0.24f, h * 0.88f)
+        titleSettingsHit.set(width * 0.5f - titleButtonWidth * 0.55f, h * 0.79f, width * 0.5f + titleButtonWidth * 0.55f, h * 0.87f)
     }
 
     private fun drawBackdrop(canvas: Canvas, now: Long) {
         canvas.drawColor(BACKGROUND)
-        fill.color = 0xFF0C1324.toInt()
-        rect.set(0f, 0f, width.toFloat(), height * 0.18f)
-        canvas.drawRect(rect, fill)
-
-        val drift = if (reduceMotion) 0f else sin(now * 0.00035).toFloat() * height * 0.012f
-        fill.color = 0x153B68A0
-        canvas.drawCircle(width * 0.16f + drift, height * 0.22f, height * 0.24f, fill)
-        fill.color = 0x142A97A7
-        canvas.drawCircle(width * 0.81f - drift, height * 0.73f, height * 0.28f, fill)
 
         val dotRadius = max(1f, height * 0.0017f)
         val stepX = max(44f, width * 0.052f)
@@ -206,43 +223,110 @@ internal class LuminesView(context: Context) : View(context) {
         while (y < height) {
             var x = stepX * 0.5f + if (row % 2 == 0) 0f else stepX * 0.5f
             while (x < width) {
-                val twinkle = if (reduceMotion) 0.5f else 0.28f + 0.4f * (0.5f + 0.5f * sin(now * 0.0011 + x * 0.013 + y * 0.021).toFloat())
-                fill.color = withAlpha(WHITE, twinkle * 0.12f)
+                val twinkle = if (reduceMotion) 0.5f else 0.28f + 0.4f * (0.5f + 0.5f * sin(now * 0.0007 + x * 0.013 + y * 0.021).toFloat())
+                fill.color = withAlpha(WHITE, twinkle * 0.07f)
                 canvas.drawCircle(x, y, dotRadius * (0.8f + twinkle), fill)
                 x += stepX
             }
             y += stepY
             row++
         }
-        fill.color = 0x1822304A
-        for (i in 0..4) {
-            val lineX = width * (0.09f + i * 0.205f) + drift * (if (i % 2 == 0) 1f else -1f)
-            canvas.drawRect(lineX, 0f, lineX + 1f, height.toFloat(), fill)
+        if (engine.mode == GameEngine.Mode.INTRO && !settingsOpen) drawAmbientSweep(canvas, now)
+    }
+
+    private fun drawAmbientSweep(canvas: Canvas, now: Long) {
+        if (reduceMotion) return
+        val period = 6_400f
+        val phase = (now % period) / period
+        val x = width * (phase * 1.15f - 0.075f)
+        val halfWidth = width * 0.075f
+        fill.color = withAlpha(CYAN, 0.012f)
+        canvas.drawRect(x - halfWidth, 0f, x + halfWidth, height.toFloat(), fill)
+        fill.color = withAlpha(CYAN, 0.035f)
+        canvas.drawRect(x - 1.5f, 0f, x + 1.5f, height.toFloat(), fill)
+    }
+
+    private fun drawTitleScreen(canvas: Canvas, now: Long) {
+        val h = height.toFloat()
+        val logoSize = h * 0.16f
+        val logoLeft = (width - logoSize) * 0.5f
+        val logoTop = h * 0.255f
+        val rotation = titleLogoRotation(now)
+        canvas.save()
+        canvas.rotate(rotation, width * 0.5f, logoTop + logoSize * 0.5f)
+        drawMark(canvas, logoLeft, logoTop, logoSize)
+        canvas.restore()
+
+        drawTrackedText(canvas, "LUMINES", width * 0.5f, h * 0.535f, h * 0.072f, h * 0.015f, WHITE)
+        val beat = 0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat()
+        drawButton(
+            canvas, startHit, width * 0.5f, h * 0.695f,
+            min(width * 0.24f, h * 0.88f), h * 0.09f,
+            "PLAY", CYAN, true, now, beat,
+        )
+        drawText(canvas, "SETTINGS", width * 0.5f, h * 0.825f, h * 0.016f, MUTED, Paint.Align.CENTER, true)
+        drawText(
+            canvas,
+            "BEST  " + engine.best.toString().padStart(6, '0'),
+            width * 0.5f,
+            h * 0.963f,
+            h * 0.014f,
+            withAlpha(MUTED, 0.76f),
+            Paint.Align.CENTER,
+            true,
+        )
+    }
+
+    private fun titleLogoRotation(now: Long): Float {
+        if (reduceMotion) return 0f
+        val rotationPeriod = (8f * 60_000f / engine.bpm).toLong().coerceAtLeast(1L)
+        val cycle = (now % rotationPeriod) / rotationPeriod.toFloat()
+        fun ease(value: Float): Float {
+            val t = value.coerceIn(0f, 1f)
+            return t * t * (3f - 2f * t)
+        }
+        return when {
+            cycle < 0.14f -> 90f * ease(cycle / 0.14f)
+            cycle < 0.55f -> 90f
+            cycle < 0.69f -> 90f * (1f - ease((cycle - 0.55f) / 0.14f))
+            else -> 0f
+        }
+    }
+
+    private fun drawTrackedText(canvas: Canvas, value: String, centerX: Float, y: Float, size: Float, spacing: Float, color: Int) {
+        textPaint.textSize = size
+        textPaint.color = color
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        textPaint.clearShadowLayer()
+        val widths = value.map { textPaint.measureText(it.toString()) }
+        val totalWidth = widths.sum() + spacing * (value.length - 1).coerceAtLeast(0)
+        var x = centerX - totalWidth * 0.5f
+        value.forEachIndexed { index, character ->
+            val char = character.toString()
+            canvas.drawText(char, x, y, textPaint)
+            x += widths[index] + spacing
         }
     }
 
     private fun drawHeader(canvas: Canvas, now: Long) {
         val h = height.toFloat()
-        val top = h * 0.067f
-        val logoSize = h * 0.052f
-        val logoLeft = width * 0.035f
-        drawMark(canvas, logoLeft, top - logoSize * 0.56f, logoSize)
-        drawText(canvas, "LUMINES", logoLeft + logoSize + h * 0.012f, top, h * 0.024f, WHITE, Paint.Align.LEFT, true)
-        drawText(canvas, "SQUARE PUZZLE", logoLeft + logoSize + h * 0.012f, top + h * 0.018f, h * 0.0095f, MUTED, Paint.Align.LEFT, true)
-
+        val top = h * 0.03f
         val scorePulse = if (scorePopAt == 0L) 1f else {
             val elapsed = now - scorePopAt
             if (elapsed > 420L) 1f else 1f + 0.12f * (1f - elapsed / 420f) * sin(elapsed * 0.036).toFloat().coerceAtLeast(0f)
         }
-        drawLabelValue(canvas, "SCORE", engine.score.toString().padStart(6, '0'), width * 0.29f, top - h * 0.002f, Paint.Align.LEFT, scorePulse)
-        drawLabelValue(canvas, "BEST", engine.best.toString().padStart(6, '0'), width * 0.445f, top - h * 0.002f, Paint.Align.LEFT)
+        drawText(canvas, "SCORE", width * 0.045f, top + h * 0.01f, h * 0.012f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.score.toString().padStart(6, '0'), width * 0.045f, top + h * 0.058f, h * 0.041f * scorePulse, WHITE, Paint.Align.LEFT, true)
+        drawText(canvas, "BEST", width * 0.22f, top + h * 0.01f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.best.toString().padStart(6, '0'), width * 0.22f, top + h * 0.052f, h * 0.024f, WHITE, Paint.Align.LEFT, true)
 
         val nextCenterX = width * 0.765f
-        drawText(canvas, "NEXT", nextCenterX, top - h * 0.012f, h * 0.011f, MUTED, Paint.Align.CENTER, true)
-        val previewSize = h * 0.0205f
+        drawText(canvas, "NEXT", nextCenterX, top + h * 0.005f, h * 0.011f, MUTED, Paint.Align.CENTER, true)
+        val previewSize = h * 0.022f
         val previewGap = previewSize * 0.13f
         val previewLeft = nextCenterX - previewSize - previewGap * 0.5f
-        val previewTop = top - h * 0.004f
+        val previewTop = top + h * 0.014f
         drawSmallCell(canvas, previewLeft, previewTop, previewSize, engine.previewColors[0])
         drawSmallCell(canvas, previewLeft + previewSize + previewGap, previewTop, previewSize, engine.previewColors[1])
         drawSmallCell(canvas, previewLeft, previewTop + previewSize + previewGap, previewSize, engine.previewColors[2])
@@ -250,19 +334,6 @@ internal class LuminesView(context: Context) : View(context) {
 
         drawSettingsIcon(canvas, headerSettingsHit.centerX(), headerSettingsHit.centerY(), h * 0.022f, now)
         drawPauseIcon(canvas, headerPauseHit.centerX(), headerPauseHit.centerY(), h * 0.023f)
-    }
-
-    private fun drawLabelValue(
-        canvas: Canvas,
-        label: String,
-        value: String,
-        x: Float,
-        y: Float,
-        align: Paint.Align,
-        scale: Float = 1f,
-    ) {
-        drawText(canvas, label, x, y - height * 0.011f, height * 0.011f, MUTED, align, true)
-        drawText(canvas, value, x, y + height * 0.017f, height * 0.021f * scale, WHITE, align, true)
     }
 
     private fun drawSettingsIcon(canvas: Canvas, cx: Float, cy: Float, radius: Float, now: Long) {
@@ -306,7 +377,7 @@ internal class LuminesView(context: Context) : View(context) {
         rect.inset(cellSize * 0.015f, cellSize * 0.015f)
         canvas.drawRoundRect(rect, cellSize * 0.20f, cellSize * 0.20f, fill)
         stroke.color = 0xFF2A3856.toInt()
-        stroke.strokeWidth = max(1.2f, cellSize * 0.018f)
+        stroke.strokeWidth = max(1f, cellSize * 0.012f)
         canvas.drawRoundRect(rect, cellSize * 0.20f, cellSize * 0.20f, stroke)
 
         val impact = if (reduceMotion) 0f else shake
@@ -335,26 +406,17 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun drawCell(canvas: Canvas, left: Float, top: Float, size: Float, colorIndex: Int, opacity: Float = 1f) {
-        val radius = size * 0.17f
+        val radius = size * 0.055f
         rect.set(left, top, left + size, top + size)
         if (colorIndex == GameEngine.EMPTY) {
             fill.color = withAlpha(EMPTY_CELL, opacity)
             canvas.drawRoundRect(rect, radius, radius, fill)
-            fill.color = 0x1D7886A3
-            rect.set(left + size * 0.12f, top + size * 0.1f, left + size * 0.88f, top + size * 0.9f)
-            canvas.drawRoundRect(rect, radius * 0.8f, radius * 0.8f, fill)
             return
         }
         val color = if (colorIndex == GameEngine.CYAN) CYAN else PINK
         fill.color = withAlpha(color, opacity)
         rect.set(left, top, left + size, top + size)
         canvas.drawRoundRect(rect, radius, radius, fill)
-        fill.color = withAlpha(WHITE, opacity * 0.22f)
-        rect.set(left + size * 0.09f, top + size * 0.075f, left + size * 0.91f, top + size * 0.25f)
-        canvas.drawRoundRect(rect, radius * 0.65f, radius * 0.65f, fill)
-        fill.color = withAlpha(if (colorIndex == GameEngine.CYAN) 0xFF259CB4.toInt() else 0xFFB03C82.toInt(), opacity)
-        rect.set(left + size * 0.1f, top + size * 0.88f, left + size * 0.9f, top + size * 0.94f)
-        canvas.drawRoundRect(rect, size * 0.04f, size * 0.04f, fill)
     }
 
     private fun drawLandingGuide(canvas: Canvas, gap: Float) {
@@ -470,8 +532,8 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawSweepMeter(canvas: Canvas) {
         val progress = engine.sweepProgress.coerceIn(0f, GameEngine.COLUMNS.toFloat())
-        val meterY = boardBottom + cellSize * 0.19f
-        val meterHeight = max(3f, cellSize * 0.045f)
+        val meterY = boardBottom + cellSize * 0.045f
+        val meterHeight = max(2f, cellSize * 0.026f)
         fill.color = 0xFF1C2841.toInt()
         rect.set(boardLeft, meterY, boardRight, meterY + meterHeight)
         canvas.drawRoundRect(rect, meterHeight, meterHeight, fill)
@@ -513,25 +575,20 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun drawFooter(canvas: Canvas) {
-        val statusY = height * 0.946f
+        val statusY = height * 0.972f
         val combo = if (engine.comboStreak > 0) "    •    COMBO ×" + engine.comboStreak else ""
         val status = "LEVEL " + engine.level + "    •    SWEEP " + (engine.completedSweeps + 1) + "    •    " + engine.bpm + " BPM" + combo
         drawText(canvas, status, width * 0.5f, statusY, height * 0.014f, MUTED, Paint.Align.CENTER, true)
-        val help = "DRAG  ← →  MOVE     TAP LEFT / RIGHT  TURN     SWIPE  ↓  HARD DROP     TWO FINGERS  SWAP"
-        drawText(canvas, help, width * 0.5f, height * 0.978f, height * 0.0145f, WHITE, Paint.Align.CENTER, true)
     }
 
     private fun drawSmallCell(canvas: Canvas, left: Float, top: Float, size: Float, color: Int) {
         fill.color = if (color == GameEngine.CYAN) CYAN else PINK
         rect.set(left, top, left + size, top + size)
-        canvas.drawRoundRect(rect, size * 0.16f, size * 0.16f, fill)
-        fill.color = 0x44FFFFFF
-        rect.set(left + size * 0.12f, top + size * 0.1f, left + size * 0.88f, top + size * 0.28f)
-        canvas.drawRoundRect(rect, size * 0.1f, size * 0.1f, fill)
+        canvas.drawRoundRect(rect, size * 0.055f, size * 0.055f, fill)
     }
 
     private fun drawMark(canvas: Canvas, left: Float, top: Float, size: Float) {
-        val gap = size * 0.055f
+        val gap = size * 0.04f
         val tile = (size - gap) * 0.5f
         val colors = intArrayOf(CYAN, PINK, PINK, CYAN)
         for (index in colors.indices) {
@@ -539,38 +596,42 @@ internal class LuminesView(context: Context) : View(context) {
             val y = top + (index / 2) * (tile + gap)
             fill.color = colors[index]
             rect.set(x, y, x + tile, y + tile)
-            canvas.drawRoundRect(rect, size * 0.045f, size * 0.045f, fill)
-            fill.color = 0x40FFFFFF
-            rect.set(x + tile * 0.11f, y + tile * 0.09f, x + tile * 0.89f, y + tile * 0.28f)
-            canvas.drawRoundRect(rect, size * 0.03f, size * 0.03f, fill)
+            canvas.drawRoundRect(rect, size * 0.012f, size * 0.012f, fill)
         }
-    }
-
-    private fun drawIntroOverlay(canvas: Canvas, now: Long) {
-        drawOverlayScrim(canvas)
-        val card = centerCard(width * 0.56f, height * 0.80f)
-        drawPanel(canvas, card, now)
-        val logoSize = height * 0.10f
-        drawMark(canvas, width * 0.5f - logoSize * 0.5f, card.top + card.height() * 0.105f, logoSize)
-        drawText(canvas, "LUMINES", width * 0.5f, card.top + card.height() * 0.40f, height * 0.054f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "DROP  ·  MATCH  ·  CLEAR", width * 0.5f, card.top + card.height() * 0.49f, height * 0.019f, CYAN, Paint.Align.CENTER, true)
-        drawText(canvas, "Make same-colour squares. Let the beam sweep them away.", width * 0.5f, card.top + card.height() * 0.60f, height * 0.015f, MUTED, Paint.Align.CENTER, false)
-        drawText(canvas, "DRAG  ← →  MOVE     ·     SWIPE  ↑  TURN", width * 0.5f, card.top + card.height() * 0.68f, height * 0.015f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "SWIPE  ↓  HARD DROP     ·     TWO FINGERS  SWAP", width * 0.5f, card.top + card.height() * 0.75f, height * 0.014f, MUTED, Paint.Align.CENTER, true)
-        drawButton(canvas, startHit, width * 0.5f, card.top + card.height() * 0.875f, card.width() * 0.50f, height * 0.092f, "START RUN", CYAN, true, now)
     }
 
     private fun drawPauseOverlay(canvas: Canvas, now: Long) {
         drawOverlayScrim(canvas)
-        val card = centerCard(width * 0.48f, height * 0.74f)
-        drawPanel(canvas, card, now)
-        val logoSize = height * 0.078f
-        drawMark(canvas, width * 0.5f - logoSize * 0.5f, card.top + card.height() * 0.11f, logoSize)
-        drawText(canvas, "PAUSED", width * 0.5f, card.top + card.height() * 0.38f, height * 0.046f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "SCORE  " + engine.score.toString().padStart(6, '0') + "    ·    BEST  " + engine.best.toString().padStart(6, '0'), width * 0.5f, card.top + card.height() * 0.48f, height * 0.016f, MUTED, Paint.Align.CENTER, true)
-        drawButton(canvas, resumeHit, width * 0.5f, card.top + card.height() * 0.62f, card.width() * 0.70f, height * 0.095f, "RESUME", CYAN, true, now)
-        drawButton(canvas, pauseSettingsHit, width * 0.385f, card.top + card.height() * 0.80f, card.width() * 0.38f, height * 0.082f, "SETTINGS", PINK, false, now)
-        drawButton(canvas, restartHit, width * 0.615f, card.top + card.height() * 0.80f, card.width() * 0.38f, height * 0.082f, "RESTART", GOLD, false, now)
+        val card = centerCard(width * 0.44f, height * 0.66f)
+        drawPanel(canvas, card, now, 0xFF344158.toInt())
+        drawText(canvas, "PAUSED", width * 0.5f, card.top + card.height() * 0.22f, height * 0.043f, WHITE, Paint.Align.CENTER, true)
+
+        val scoreX = width * 0.405f
+        val bestX = width * 0.595f
+        val labelY = card.top + card.height() * 0.37f
+        val valueY = card.top + card.height() * 0.47f
+        drawText(canvas, "SCORE", scoreX, labelY, height * 0.012f, MUTED, Paint.Align.CENTER, true)
+        drawText(canvas, engine.score.toString().padStart(6, '0'), scoreX, valueY, height * 0.026f, WHITE, Paint.Align.CENTER, true)
+        drawText(canvas, "BEST", bestX, labelY, height * 0.012f, MUTED, Paint.Align.CENTER, true)
+        drawText(canvas, engine.best.toString().padStart(6, '0'), bestX, valueY, height * 0.026f, WHITE, Paint.Align.CENTER, true)
+
+        val buttonWidth = card.width() * 0.62f
+        val buttonHeight = height * 0.075f
+        drawButton(canvas, resumeHit, width * 0.5f, card.top + card.height() * 0.59f, buttonWidth, buttonHeight, "RESUME", CYAN, true, now)
+        drawButton(canvas, pauseSettingsHit, width * 0.5f, card.top + card.height() * 0.74f, buttonWidth, buttonHeight, "SETTINGS", PANEL_LIGHT, false, now)
+        drawButton(canvas, restartHit, width * 0.5f, card.top + card.height() * 0.89f, buttonWidth, buttonHeight, "RESTART", PANEL_LIGHT, false, now)
+    }
+
+    private fun drawRestartConfirmation(canvas: Canvas, now: Long) {
+        drawOverlayScrim(canvas)
+        val card = centerCard(width * 0.40f, height * 0.40f)
+        drawPanel(canvas, card, now, 0xFF344158.toInt())
+        drawText(canvas, "RESTART RUN?", width * 0.5f, card.top + card.height() * 0.27f, height * 0.034f, WHITE, Paint.Align.CENTER, true)
+        drawText(canvas, "Your score and board will be lost.", width * 0.5f, card.top + card.height() * 0.40f, height * 0.016f, MUTED, Paint.Align.CENTER, false)
+        val buttonWidth = card.width() * 0.68f
+        val buttonHeight = height * 0.072f
+        drawButton(canvas, restartConfirmCancelHit, width * 0.5f, card.top + card.height() * 0.61f, buttonWidth, buttonHeight, "CANCEL", PANEL_LIGHT, false, now)
+        drawButton(canvas, restartConfirmHit, width * 0.5f, card.top + card.height() * 0.83f, buttonWidth, buttonHeight, "RESTART", PANEL_LIGHT, false, now)
     }
 
     private fun drawGameOverOverlay(canvas: Canvas, now: Long) {
@@ -587,7 +648,7 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawSettingsOverlay(canvas: Canvas, now: Long) {
         drawOverlayScrim(canvas)
-        val card = centerCard(width * 0.57f, height * 0.80f)
+        val card = centerCard(width * 0.57f, height * 0.86f)
         drawPanel(canvas, card, now)
         drawText(canvas, "SETTINGS", width * 0.5f, card.top + card.height() * 0.17f, height * 0.043f, WHITE, Paint.Align.CENTER, true)
         drawText(canvas, "MAKE THE GAME FEEL RIGHT", width * 0.5f, card.top + card.height() * 0.24f, height * 0.014f, MUTED, Paint.Align.CENTER, true)
@@ -623,7 +684,30 @@ internal class LuminesView(context: Context) : View(context) {
         drawText(canvas, "CALMER VISUAL EFFECTS", labelX, motionY + height * 0.03f, height * 0.011f, MUTED, Paint.Align.LEFT, false)
         drawToggle(canvas, motionToggleHit, toggleCenterX, motionY, reduceMotion, PINK)
         motionToggleHit.set(card.left + card.width() * 0.10f, motionY - height * 0.05f, card.right - card.width() * 0.10f, motionY + height * 0.05f)
-        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.87f, card.width() * 0.43f, height * 0.09f, "DONE", CYAN, true, now)
+        drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.80f, card.width() * 0.48f, height * 0.064f, "HOW TO PLAY", PANEL_LIGHT, false, now)
+        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.92f, card.width() * 0.43f, height * 0.072f, "DONE", CYAN, true, now)
+    }
+
+    private fun drawTutorialOverlay(canvas: Canvas, now: Long) {
+        drawOverlayScrim(canvas)
+        drawText(canvas, "TOUCH CONTROLS", width * 0.5f, height * 0.20f, height * 0.039f, WHITE, Paint.Align.CENTER, true)
+        drawText(canvas, "Build matching 2×2 squares. The sweep clears them.", width * 0.5f, height * 0.285f, height * 0.017f, MUTED, Paint.Align.CENTER, false)
+
+        val rows = listOf(
+            "DRAG LEFT / RIGHT" to "MOVE BLOCK",
+            "TAP LEFT / RIGHT" to "TURN BLOCK",
+            "SWIPE UP" to "TURN BLOCK",
+            "SWIPE DOWN" to "HARD DROP",
+            "TWO FINGERS" to "SWAP COLORS",
+        )
+        val left = width * 0.32f
+        val right = width * 0.68f
+        rows.forEachIndexed { index, row ->
+            val y = height * (0.39f + index * 0.075f)
+            drawText(canvas, row.first, left, y, height * 0.016f, CYAN, Paint.Align.LEFT, true)
+            drawText(canvas, row.second, right, y, height * 0.016f, WHITE, Paint.Align.RIGHT, true)
+        }
+        drawButton(canvas, tutorialBackHit, width * 0.5f, height * 0.86f, width * 0.25f, height * 0.075f, "BACK TO SETTINGS", PANEL_LIGHT, false, now)
     }
 
     private fun drawOverlayScrim(canvas: Canvas) {
@@ -634,19 +718,12 @@ internal class LuminesView(context: Context) : View(context) {
     private fun centerCard(cardWidth: Float, cardHeight: Float): RectF =
         RectF((width - cardWidth) * 0.5f, (height - cardHeight) * 0.5f, (width + cardWidth) * 0.5f, (height + cardHeight) * 0.5f)
 
-    private fun drawPanel(canvas: Canvas, panel: RectF, now: Long) {
-        val breathe = if (reduceMotion) 0f else 0.035f * (0.5f + 0.5f * sin(now * 0.002).toFloat())
-        fill.color = 0xFF050916.toInt()
-        rect.set(panel.left + height * 0.008f, panel.top + height * 0.012f, panel.right + height * 0.008f, panel.bottom + height * 0.012f)
-        canvas.drawRoundRect(rect, height * 0.035f, height * 0.035f, fill)
+    private fun drawPanel(canvas: Canvas, panel: RectF, now: Long, borderColor: Int = 0xFF303D56.toInt()) {
         fill.color = PANEL
-        canvas.drawRoundRect(panel, height * 0.035f, height * 0.035f, fill)
-        stroke.color = withAlpha(CYAN, 0.42f + breathe)
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        canvas.drawRoundRect(panel, height * 0.035f, height * 0.035f, stroke)
-        fill.color = withAlpha(WHITE, 0.045f)
-        rect.set(panel.left + height * 0.012f, panel.top + height * 0.012f, panel.right - height * 0.012f, panel.top + height * 0.024f)
-        canvas.drawRoundRect(rect, height * 0.006f, height * 0.006f, fill)
+        canvas.drawRoundRect(panel, height * 0.018f, height * 0.018f, fill)
+        stroke.color = borderColor
+        stroke.strokeWidth = max(1f, height * 0.0012f)
+        canvas.drawRoundRect(panel, height * 0.018f, height * 0.018f, stroke)
     }
 
     private fun drawButton(
@@ -660,21 +737,24 @@ internal class LuminesView(context: Context) : View(context) {
         accent: Int,
         primary: Boolean,
         now: Long,
+        pulseOverride: Float? = null,
     ) {
         hit.set(cx - buttonWidth * 0.5f, cy - buttonHeight * 0.5f, cx + buttonWidth * 0.5f, cy + buttonHeight * 0.5f)
-        val pulse = if (reduceMotion) 0f else (0.5f + 0.5f * sin(now * 0.003).toFloat())
-        val scale = 1f + pulse * 0.008f
+        val pulse = if (reduceMotion) 0f else pulseOverride ?: (0.5f + 0.5f * sin(now * 0.002).toFloat())
+        val scale = 1f + if (primary) pulse * 0.004f else 0f
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
-        rect.set(hit.left - height * 0.006f, hit.top - height * 0.006f, hit.right + height * 0.006f, hit.bottom + height * 0.006f)
-        fill.color = withAlpha(accent, if (primary) 0.15f + pulse * 0.07f else 0.06f + pulse * 0.05f)
-        canvas.drawRoundRect(rect, buttonHeight * 0.34f, buttonHeight * 0.34f, fill)
+        if (primary && pulseOverride != null) {
+            rect.set(hit.left - height * 0.009f, hit.top - height * 0.009f, hit.right + height * 0.009f, hit.bottom + height * 0.009f)
+            fill.color = withAlpha(accent, 0.025f + pulse * 0.055f)
+            canvas.drawRoundRect(rect, buttonHeight * 0.16f, buttonHeight * 0.16f, fill)
+        }
         rect.set(hit)
         fill.color = if (primary) accent else PANEL_LIGHT
-        canvas.drawRoundRect(rect, buttonHeight * 0.31f, buttonHeight * 0.31f, fill)
-        stroke.color = if (primary) withAlpha(WHITE, 0.48f) else withAlpha(accent, 0.86f)
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        canvas.drawRoundRect(rect, buttonHeight * 0.31f, buttonHeight * 0.31f, stroke)
+        canvas.drawRoundRect(rect, buttonHeight * 0.14f, buttonHeight * 0.14f, fill)
+        stroke.color = if (primary) withAlpha(WHITE, 0.12f + pulse * 0.10f) else 0xFF38445B.toInt()
+        stroke.strokeWidth = max(0.8f, height * 0.001f)
+        canvas.drawRoundRect(rect, buttonHeight * 0.14f, buttonHeight * 0.14f, stroke)
         drawText(canvas, label, cx, cy + height * 0.006f, height * 0.019f, if (primary) 0xFF07111E.toInt() else WHITE, Paint.Align.CENTER, true)
         canvas.restore()
     }
@@ -832,7 +912,8 @@ internal class LuminesView(context: Context) : View(context) {
                 verticalActionTaken = false
 
                 if (settingsOpen) {
-                    sliderDragging = volumeHit.contains(downX, downY)
+                    axisLockDistance = max(touchSlop * 1.6f, cellSize * 0.32f)
+                    sliderDragging = !tutorialOpen && volumeHit.contains(downX, downY)
                     if (sliderDragging) setVolumeFromX(downX)
                     return true
                 }
@@ -872,7 +953,10 @@ internal class LuminesView(context: Context) : View(context) {
                     if (wasSlider) setVolumeFromX(event.x)
                     sliderDragging = false
                     val tap = maxTravel < axisLockDistance && now - downAtMillis < 700L
-                    if (tap && !wasSlider) handleSettingsTap(event.x, event.y, now)
+                    if (tap && !wasSlider) {
+                        if (tutorialOpen) handleTutorialTap(event.x, event.y, now)
+                        else handleSettingsTap(event.x, event.y, now)
+                    }
                     if (wasSlider) audio.play(GameAudio.Cue.UI)
                     pointerDown = false
                     invalidate()
@@ -888,14 +972,26 @@ internal class LuminesView(context: Context) : View(context) {
                 val tap = maxTravel < axisLockDistance && tapDuration < 500L
                 pointerDown = false
 
-                if (tap && headerSettingsHit.contains(event.x, event.y)) {
+                if (restartConfirmOpen) {
+                    if (tap) handleRestartConfirmationTap(event.x, event.y, now)
+                    multiTouch = false
+                    activeGesture = false
+                    pauseGesture = false
+                    invalidate()
+                    return true
+                }
+
+                if (engine.mode == GameEngine.Mode.INTRO) {
+                    if (tap && titleSettingsHit.contains(event.x, event.y)) openSettings(now)
+                    else if (tap && startHit.contains(event.x, event.y)) perform(GameAction.START, now)
+                } else if (tap && headerSettingsHit.contains(event.x, event.y)) {
                     openSettings(now)
                 } else if (tap && (hadPauseGesture || headerPauseHit.contains(event.x, event.y))) {
                     if (engine.mode == GameEngine.Mode.PLAYING) perform(GameAction.PAUSE, now)
                     else if (engine.mode == GameEngine.Mode.PAUSED) perform(GameAction.RESUME, now)
                 } else {
                     when (engine.mode) {
-                        GameEngine.Mode.INTRO -> if (!wasMultiTouch) perform(GameAction.START, now)
+                        GameEngine.Mode.INTRO -> Unit
                         GameEngine.Mode.GAME_OVER -> if (!wasMultiTouch) perform(GameAction.START, now)
                         GameEngine.Mode.PAUSED -> if (!wasMultiTouch) handlePauseTap(event.x, event.y, now, tap)
                         GameEngine.Mode.PLAYING -> {
@@ -935,7 +1031,31 @@ internal class LuminesView(context: Context) : View(context) {
                 if (reduceMotion) particles.clear()
                 audio.play(GameAudio.Cue.UI)
             }
+            settingsTutorialHit.contains(x, y) -> {
+                tutorialOpen = true
+                audio.play(GameAudio.Cue.UI)
+                invalidate()
+            }
             settingsDoneHit.contains(x, y) -> closeSettings(now)
+        }
+    }
+
+    private fun handleTutorialTap(x: Float, y: Float, now: Long) {
+        if (tutorialBackHit.contains(x, y)) {
+            tutorialOpen = false
+            audio.play(GameAudio.Cue.UI)
+            invalidate()
+        }
+    }
+
+    private fun handleRestartConfirmationTap(x: Float, y: Float, now: Long) {
+        when {
+            restartConfirmCancelHit.contains(x, y) -> {
+                restartConfirmOpen = false
+                audio.play(GameAudio.Cue.UI)
+            }
+            restartConfirmHit.contains(x, y) -> perform(GameAction.START, now)
+            else -> restartConfirmOpen = false
         }
     }
 
@@ -944,8 +1064,11 @@ internal class LuminesView(context: Context) : View(context) {
         when {
             resumeHit.contains(x, y) -> perform(GameAction.RESUME, now)
             pauseSettingsHit.contains(x, y) -> openSettings(now)
-            restartHit.contains(x, y) -> perform(GameAction.START, now)
-            else -> perform(GameAction.RESUME, now)
+            restartHit.contains(x, y) -> {
+                restartConfirmOpen = true
+                audio.play(GameAudio.Cue.UI)
+                invalidate()
+            }
         }
     }
 
@@ -977,6 +1100,7 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun closeSettings(now: Long) {
         settingsOpen = false
+        tutorialOpen = false
         if (resumeAfterSettings && engine.mode == GameEngine.Mode.PAUSED) engine.resume(now)
         resumeAfterSettings = false
         audio.play(GameAudio.Cue.UI)
@@ -1051,6 +1175,8 @@ internal class LuminesView(context: Context) : View(context) {
             GameAction.RESUME -> engine.resume(nowMillis)
             GameAction.START -> {
                 settingsOpen = false
+                tutorialOpen = false
+                restartConfirmOpen = false
                 resumeAfterSettings = false
                 particles.clear()
                 toastText = ""
