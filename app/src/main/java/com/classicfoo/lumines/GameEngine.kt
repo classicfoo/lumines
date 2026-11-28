@@ -215,7 +215,7 @@ internal class GameEngine(
     }
 
     private fun refreshMarks(progress: Float) {
-        val old = marks.associateBy { markKey(it.x, it.y) }
+        val old = marks.associateBy { markKey(it.x, it.y, it.color) }
         val found = mutableListOf<SquareMark>()
         for (y in 0 until ROWS - 1) {
             for (x in 0 until COLUMNS - 1) {
@@ -223,7 +223,7 @@ internal class GameEngine(
                 if (color != EMPTY && board[y][x + 1] == color &&
                     board[y + 1][x] == color && board[y + 1][x + 1] == color
                 ) {
-                    val prior = old[markKey(x, y)]
+                    val prior = old[markKey(x, y, color)]
                     val eligibleSweep = prior?.sweep ?: if (x + 2f <= progress) completedSweeps + 1 else completedSweeps
                     found += SquareMark(x, y, color, eligibleSweep)
                 }
@@ -295,8 +295,8 @@ internal class GameEngine(
     private fun squaresTouch(a: SquareMark, b: SquareMark): Boolean {
         val dx = abs(a.x - b.x)
         val dy = abs(a.y - b.y)
-        return max(0, dx - 1) + max(0, dy - 1) <= 1
+        return a.color == b.color && max(0, dx - 1) + max(0, dy - 1) <= 1
     }
 
-    private fun markKey(x: Int, y: Int): Int = y * COLUMNS + x
+    private fun markKey(x: Int, y: Int, color: Int): Int = (y * COLUMNS + x) * 2 + color
 }
