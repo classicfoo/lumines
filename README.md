@@ -4,10 +4,9 @@ A small, native Kotlin puzzle game for Android, inspired by the reference projec
 
 ## Play
 
-- Swipe left or right to move the falling block.
-- Swipe up or tap to rotate it.
+- Drag left or right anywhere in the play area to move the falling block.
+- Tap the left or right half of the screen to turn the block that way, or swipe up to turn it clockwise.
 - Swipe down to drop it immediately.
-- Hold a touch on the board to soft drop.
 - Tap with two fingers to swap the block's colors.
 - Tap the pause icon at the top right to pause.
 
