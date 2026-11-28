@@ -295,7 +295,7 @@ internal class LuminesView(context: Context) : View(context) {
         drawText(canvas, title, width * 0.5f, top + cardHeight * 0.47f, height * 0.047f, WHITE, Paint.Align.CENTER, bold = true)
         drawText(canvas, subtitle, width * 0.5f, top + cardHeight * 0.63f, height * 0.019f, if (intro) CYAN else MUTED, Paint.Align.CENTER, bold = true)
         if (intro) {
-            drawText(canvas, "Build same-colour 2×2 squares before the scan reaches them.", width * 0.5f, top + cardHeight * 0.76f, height * 0.015f, MUTED, Paint.Align.CENTER, bold = false)
+            drawText(canvas, "Build 2×2 matches before the scan; connect same-colour squares for combos.", width * 0.5f, top + cardHeight * 0.76f, height * 0.015f, MUTED, Paint.Align.CENTER, bold = false)
         }
         drawText(canvas, prompt.uppercase(), width * 0.5f, top + cardHeight * 0.89f, height * 0.018f, GOLD, Paint.Align.CENTER, bold = true)
     }
