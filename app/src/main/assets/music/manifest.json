@@ -1,0 +1,31 @@
+{
+  "asset_id": "lumines_music_loop",
+  "path": "app/src/main/res/raw/lumines_music.wav",
+  "role": "Looping level background music",
+  "format": "WAV PCM 16-bit stereo, 22050 Hz",
+  "composition": {
+    "bars": 16,
+    "beats_per_bar": 4,
+    "base_bpm": 108,
+    "runtime_bpm_range": [108, 156],
+    "runtime_tempo_method": "Android PlaybackParams speed with pitch fixed at 1.0"
+  },
+  "loop": {
+    "duration_seconds": 35.555556,
+    "start_fade_ms": 4,
+    "end_fade_ms": 18
+  },
+  "source": {
+    "kind": "Original procedural synthesis",
+    "creator": "Generated for this project",
+    "source_tool": "tools/generate_music.py (Python standard library)",
+    "third_party_samples": false,
+    "generative_music_model": false,
+    "license": "Royalty-free original integrated game asset; no external royalties or attribution required"
+  },
+  "verification": {
+    "file_header_checked": true,
+    "duration_and_format_checked": true,
+    "device_audio_listen_checked": false
+  }
+}

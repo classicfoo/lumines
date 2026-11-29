@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -38,8 +40,11 @@ internal class LuminesView(context: Context) : View(context) {
     private val preferences = context.getSharedPreferences("lumines", Context.MODE_PRIVATE)
     private var sfxEnabled = preferences.getBoolean("sfx_enabled", true)
     private var sfxVolume = preferences.getFloat("sfx_volume", 0.72f).coerceIn(0f, 1f)
+    private var musicEnabled = preferences.getBoolean("music_enabled", true)
+    private var musicVolume = preferences.getFloat("music_volume", 0.74f).coerceIn(0f, 1f)
     private var reduceMotion = preferences.getBoolean("reduce_motion", false)
     private val audio = GameAudio(context, sfxEnabled, sfxVolume)
+    private val music = GameMusic(context, musicEnabled, musicVolume)
     private val engine = GameEngine(
         preferences.getInt("best", 0),
         { newBest -> preferences.edit().putInt("best", newBest).apply() },
@@ -55,6 +60,11 @@ internal class LuminesView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
+    private val ambientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val levelGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var cyanAmbientShader: Shader? = null
+    private var pinkAmbientShader: Shader? = null
+    private var levelUpShader: Shader? = null
     private val rect = RectF()
     private val markPath = Path()
     private val particles = ArrayList<Particle>(80)
@@ -82,6 +92,7 @@ internal class LuminesView(context: Context) : View(context) {
     private val headerPauseHit = RectF()
     private val startHit = RectF()
     private val titleSettingsHit = RectF()
+    private val musicToggleHit = RectF()
     private val resumeHit = RectF()
     private val pauseSettingsHit = RectF()
     private val restartHit = RectF()
@@ -92,6 +103,8 @@ internal class LuminesView(context: Context) : View(context) {
     private val tutorialBackHit = RectF()
     private val sfxToggleHit = RectF()
     private val motionToggleHit = RectF()
+    private val musicVolumeHit = RectF()
+    private val musicVolumeTrack = RectF()
     private val volumeHit = RectF()
     private val volumeTrack = RectF()
 
@@ -104,7 +117,9 @@ internal class LuminesView(context: Context) : View(context) {
     private var activeGesture = false
     private var pauseGesture = false
     private var sliderDragging = false
+    private var draggingMusicVolume = false
     private var lifecyclePausedGame = false
+    private var lifecyclePausedMusic = false
     private var gestureAxis = GestureAxis.UNDECIDED
     private var downX = 0f
     private var downY = 0f
@@ -125,6 +140,8 @@ internal class LuminesView(context: Context) : View(context) {
     private var visualPieceX = 0f
     private var visualPieceY = 0f
     private var clearFlashAt = 0L
+    private var levelUpAt = 0L
+    private var observedLevel = engine.level
     private var scorePopAt = 0L
     private var toastStartedAt = 0L
     private var comboToastUntil = 0L
@@ -135,18 +152,48 @@ internal class LuminesView(context: Context) : View(context) {
     init {
         isFocusable = true
         setLayerType(LAYER_TYPE_HARDWARE, null)
+        music.setBpm(engine.bpm)
+        music.setPlaying(true)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         calculateBoardGeometry()
         calculateHeaderHitTargets()
+        if (w > 0 && h > 0) {
+            val radius = max(w, h).toFloat() * 0.72f
+            cyanAmbientShader = RadialGradient(
+                w * 0.18f,
+                h * 0.68f,
+                radius,
+                intArrayOf(withAlpha(CYAN, 0.105f), withAlpha(CYAN, 0.040f), 0x00000000),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            pinkAmbientShader = RadialGradient(
+                w * 0.84f,
+                h * 0.25f,
+                radius * 0.82f,
+                intArrayOf(withAlpha(PINK, 0.080f), withAlpha(PINK, 0.028f), 0x00000000),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            levelUpShader = RadialGradient(
+                w * 0.5f,
+                h * 0.53f,
+                radius * 0.74f,
+                intArrayOf(withAlpha(CYAN, 0.18f), withAlpha(PINK, 0.055f), 0x00000000),
+                floatArrayOf(0f, 0.38f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val now = SystemClock.uptimeMillis()
         engine.advance(now)
+        syncMusicAndLevel(now)
         updateFrameEffects(now)
         calculateBoardGeometry()
         calculateHeaderHitTargets()
@@ -187,6 +234,20 @@ internal class LuminesView(context: Context) : View(context) {
         postInvalidateDelayed(if (engine.mode == GameEngine.Mode.PLAYING) 16L else 32L)
     }
 
+    private fun syncMusicAndLevel(now: Long) {
+        if (engine.level != observedLevel && engine.mode == GameEngine.Mode.PLAYING) {
+            observedLevel = engine.level
+            levelUpAt = now
+            toastText = "LEVEL " + engine.level + "   ·   " + engine.bpm + " BPM"
+            toastStartedAt = now
+            comboToastUntil = now + 1_250L
+            audio.play(GameAudio.Cue.COMBO)
+        }
+        music.setBpm(engine.bpm)
+        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
+        music.setPlaying(screenAllowsMusic && !lifecyclePausedMusic)
+    }
+
     private fun calculateBoardGeometry() {
         if (width <= 0 || height <= 0) return
         val usableCellWidth = width * 0.84f / GameEngine.COLUMNS
@@ -214,6 +275,22 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawBackdrop(canvas: Canvas, now: Long) {
         canvas.drawColor(BACKGROUND)
+        ambientGlowPaint.alpha = 255
+        ambientGlowPaint.shader = cyanAmbientShader
+        if (cyanAmbientShader != null) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), ambientGlowPaint)
+        ambientGlowPaint.shader = pinkAmbientShader
+        if (pinkAmbientShader != null) canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), ambientGlowPaint)
+        ambientGlowPaint.shader = null
+
+        val levelAge = now - levelUpAt
+        if (!reduceMotion && levelUpAt > 0L && levelAge in 0L..900L && levelUpShader != null) {
+            val fade = (1f - levelAge / 900f).coerceIn(0f, 1f)
+            levelGlowPaint.shader = levelUpShader
+            levelGlowPaint.alpha = (220f * fade).toInt()
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), levelGlowPaint)
+            levelGlowPaint.shader = null
+            levelGlowPaint.alpha = 255
+        }
 
         val dotRadius = max(1f, height * 0.0017f)
         val stepX = max(44f, width * 0.052f)
@@ -237,7 +314,7 @@ internal class LuminesView(context: Context) : View(context) {
     private fun drawAmbientSweep(canvas: Canvas, now: Long) {
         if (reduceMotion) return
         val period = 6_400f
-        val phase = (now % period) / period
+        val phase = music.sweepPhase() ?: ((now % period) / period)
         val x = width * (phase * 1.15f - 0.075f)
         val halfWidth = width * 0.075f
         fill.color = withAlpha(CYAN, 0.012f)
@@ -258,7 +335,8 @@ internal class LuminesView(context: Context) : View(context) {
         canvas.restore()
 
         drawTrackedText(canvas, "LUMINES", width * 0.5f, h * 0.535f, h * 0.072f, h * 0.015f, WHITE)
-        val beat = 0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat()
+        val beat = music.beatPhase()?.let { 0.5f + 0.5f * kotlin.math.cos(it * Math.PI * 2.0).toFloat() }
+            ?: (0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat())
         drawButton(
             canvas, startHit, width * 0.5f, h * 0.695f,
             min(width * 0.24f, h * 0.88f), h * 0.09f,
@@ -280,7 +358,7 @@ internal class LuminesView(context: Context) : View(context) {
     private fun titleLogoRotation(now: Long): Float {
         if (reduceMotion) return 0f
         val rotationPeriod = (8f * 60_000f / engine.bpm).toLong().coerceAtLeast(1L)
-        val cycle = (now % rotationPeriod) / rotationPeriod.toFloat()
+        val cycle = music.sweepPhase() ?: ((now % rotationPeriod) / rotationPeriod.toFloat())
         fun ease(value: Float): Float {
             val t = value.coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
@@ -648,44 +726,68 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawSettingsOverlay(canvas: Canvas, now: Long) {
         drawOverlayScrim(canvas)
-        val card = centerCard(width * 0.57f, height * 0.86f)
+        val card = centerCard(width * 0.57f, height * 0.96f)
         drawPanel(canvas, card, now)
-        drawText(canvas, "SETTINGS", width * 0.5f, card.top + card.height() * 0.17f, height * 0.043f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "MAKE THE GAME FEEL RIGHT", width * 0.5f, card.top + card.height() * 0.24f, height * 0.014f, MUTED, Paint.Align.CENTER, true)
+        drawText(canvas, "SETTINGS", width * 0.5f, card.top + card.height() * 0.105f, height * 0.040f, WHITE, Paint.Align.CENTER, true)
+        drawText(canvas, "AUDIO  ·  DISPLAY", width * 0.5f, card.top + card.height() * 0.17f, height * 0.013f, MUTED, Paint.Align.CENTER, true)
 
         val labelX = card.left + card.width() * 0.13f
         val toggleCenterX = card.left + card.width() * 0.83f
-        val effectsY = card.top + card.height() * 0.38f
+        val sliderLeft = card.left + card.width() * 0.13f
+        val sliderRight = card.right - card.width() * 0.13f
+        val statusX = card.left + card.width() * 0.70f
+
+        val musicY = card.top + card.height() * 0.26f
+        drawText(canvas, "MUSIC", labelX, musicY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
+        drawToggle(canvas, musicToggleHit, toggleCenterX, musicY, musicEnabled, CYAN)
+        musicToggleHit.set(card.left + card.width() * 0.10f, musicY - height * 0.05f, card.right - card.width() * 0.10f, musicY + height * 0.05f)
+        drawText(canvas, if (musicEnabled) "ON" else "OFF", statusX, musicY + height * 0.006f, height * 0.012f, if (musicEnabled) CYAN else MUTED, Paint.Align.RIGHT, true)
+        drawText(canvas, "ORIGINAL LOOP  ·  FOLLOWS LEVEL BPM", labelX, card.top + card.height() * 0.315f, height * 0.0125f, MUTED, Paint.Align.LEFT, false)
+        val musicVolumeLabelY = card.top + card.height() * 0.375f
+        drawText(canvas, "MUSIC VOLUME", labelX, musicVolumeLabelY, height * 0.015f, WHITE, Paint.Align.LEFT, true)
+        drawText(canvas, (musicVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, musicVolumeLabelY, height * 0.015f, CYAN, Paint.Align.RIGHT, true)
+        drawVolumeSlider(canvas, musicVolumeHit, musicVolumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.425f, musicVolume, CYAN)
+
+        val effectsY = card.top + card.height() * 0.525f
         drawText(canvas, "SOUND EFFECTS", labelX, effectsY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
         drawToggle(canvas, sfxToggleHit, toggleCenterX, effectsY, sfxEnabled, CYAN)
         sfxToggleHit.set(card.left + card.width() * 0.10f, effectsY - height * 0.05f, card.right - card.width() * 0.10f, effectsY + height * 0.05f)
-        drawText(canvas, if (sfxEnabled) "ON" else "OFF", card.left + card.width() * 0.70f, effectsY + height * 0.006f, height * 0.012f, if (sfxEnabled) CYAN else MUTED, Paint.Align.RIGHT, true)
+        drawText(canvas, if (sfxEnabled) "ON" else "OFF", statusX, effectsY + height * 0.006f, height * 0.012f, if (sfxEnabled) CYAN else MUTED, Paint.Align.RIGHT, true)
+        val effectsVolumeLabelY = card.top + card.height() * 0.625f
+        drawText(canvas, "EFFECTS VOLUME", labelX, effectsVolumeLabelY, height * 0.015f, WHITE, Paint.Align.LEFT, true)
+        drawText(canvas, (sfxVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, effectsVolumeLabelY, height * 0.015f, CYAN, Paint.Align.RIGHT, true)
+        drawVolumeSlider(canvas, volumeHit, volumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.675f, sfxVolume, CYAN)
 
-        val volumeLabelY = card.top + card.height() * 0.51f
-        drawText(canvas, "EFFECTS VOLUME", labelX, volumeLabelY, height * 0.016f, WHITE, Paint.Align.LEFT, true)
-        drawText(canvas, (sfxVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, volumeLabelY, height * 0.016f, CYAN, Paint.Align.RIGHT, true)
-        val sliderLeft = card.left + card.width() * 0.13f
-        val sliderRight = card.right - card.width() * 0.13f
-        val sliderY = card.top + card.height() * 0.59f
-        volumeHit.set(sliderLeft, sliderY - height * 0.045f, sliderRight, sliderY + height * 0.045f)
-        volumeTrack.set(sliderLeft, sliderY - height * 0.006f, sliderRight, sliderY + height * 0.006f)
-        fill.color = 0xFF293550.toInt()
-        canvas.drawRoundRect(volumeTrack, height * 0.01f, height * 0.01f, fill)
-        fill.color = CYAN
-        rect.set(volumeTrack.left, volumeTrack.top, volumeTrack.left + volumeTrack.width() * sfxVolume, volumeTrack.bottom)
-        canvas.drawRoundRect(rect, height * 0.01f, height * 0.01f, fill)
-        fill.color = WHITE
-        canvas.drawCircle(sliderLeft + volumeTrack.width() * sfxVolume, sliderY, height * 0.022f, fill)
-        fill.color = CYAN
-        canvas.drawCircle(sliderLeft + volumeTrack.width() * sfxVolume, sliderY, height * 0.011f, fill)
-
-        val motionY = card.top + card.height() * 0.71f
+        val motionY = card.top + card.height() * 0.77f
         drawText(canvas, "REDUCE MOTION", labelX, motionY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
         drawText(canvas, "CALMER VISUAL EFFECTS", labelX, motionY + height * 0.03f, height * 0.011f, MUTED, Paint.Align.LEFT, false)
         drawToggle(canvas, motionToggleHit, toggleCenterX, motionY, reduceMotion, PINK)
         motionToggleHit.set(card.left + card.width() * 0.10f, motionY - height * 0.05f, card.right - card.width() * 0.10f, motionY + height * 0.05f)
-        drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.80f, card.width() * 0.48f, height * 0.064f, "HOW TO PLAY", PANEL_LIGHT, false, now)
-        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.92f, card.width() * 0.43f, height * 0.072f, "DONE", CYAN, true, now)
+        drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.875f, card.width() * 0.48f, height * 0.060f, "HOW TO PLAY", PANEL_LIGHT, false, now)
+        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.96f, card.width() * 0.43f, height * 0.064f, "DONE", CYAN, true, now)
+    }
+
+    private fun drawVolumeSlider(
+        canvas: Canvas,
+        hit: RectF,
+        track: RectF,
+        left: Float,
+        right: Float,
+        y: Float,
+        value: Float,
+        accent: Int,
+    ) {
+        hit.set(left, y - height * 0.045f, right, y + height * 0.045f)
+        track.set(left, y - height * 0.006f, right, y + height * 0.006f)
+        fill.color = 0xFF293550.toInt()
+        canvas.drawRoundRect(track, height * 0.01f, height * 0.01f, fill)
+        fill.color = accent
+        rect.set(track.left, track.top, track.left + track.width() * value, track.bottom)
+        canvas.drawRoundRect(rect, height * 0.01f, height * 0.01f, fill)
+        fill.color = WHITE
+        canvas.drawCircle(left + track.width() * value, y, height * 0.022f, fill)
+        fill.color = accent
+        canvas.drawCircle(left + track.width() * value, y, height * 0.011f, fill)
     }
 
     private fun drawTutorialOverlay(canvas: Canvas, now: Long) {
@@ -779,7 +881,8 @@ internal class LuminesView(context: Context) : View(context) {
         val rise = if (reduceMotion) 0f else (1f - kotlin.math.exp(-age / 110f)) * height * 0.014f
         val pop = if (reduceMotion) 1f else 1f + 0.10f * kotlin.math.exp(-age / 125f)
         val y = boardTop - height * 0.005f - rise
-        drawText(canvas, toastText, width * 0.5f, y, height * 0.022f * pop, withAlpha(GOLD, alpha), Paint.Align.CENTER, true)
+        val color = if (toastText.startsWith("LEVEL ")) CYAN else GOLD
+        drawText(canvas, toastText, width * 0.5f, y, height * 0.022f * pop, withAlpha(color, alpha), Paint.Align.CENTER, true)
     }
 
     private fun drawText(
@@ -913,8 +1016,9 @@ internal class LuminesView(context: Context) : View(context) {
 
                 if (settingsOpen) {
                     axisLockDistance = max(touchSlop * 1.6f, cellSize * 0.32f)
-                    sliderDragging = !tutorialOpen && volumeHit.contains(downX, downY)
-                    if (sliderDragging) setVolumeFromX(downX)
+                    draggingMusicVolume = !tutorialOpen && musicVolumeHit.contains(downX, downY)
+                    sliderDragging = !tutorialOpen && (draggingMusicVolume || volumeHit.contains(downX, downY))
+                    if (sliderDragging) setVolumeFromX(downX, draggingMusicVolume)
                     return true
                 }
 
@@ -939,7 +1043,7 @@ internal class LuminesView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 if (settingsOpen && sliderDragging) {
-                    setVolumeFromX(event.x)
+                    setVolumeFromX(event.x, draggingMusicVolume)
                 } else if (pointerDown && !multiTouch) {
                     updateGesture(event.x, event.y)
                 }
@@ -950,8 +1054,9 @@ internal class LuminesView(context: Context) : View(context) {
                 val now = SystemClock.uptimeMillis()
                 if (settingsOpen) {
                     val wasSlider = sliderDragging
-                    if (wasSlider) setVolumeFromX(event.x)
+                    if (wasSlider) setVolumeFromX(event.x, draggingMusicVolume)
                     sliderDragging = false
+                    draggingMusicVolume = false
                     val tap = maxTravel < axisLockDistance && now - downAtMillis < 700L
                     if (tap && !wasSlider) {
                         if (tutorialOpen) handleTutorialTap(event.x, event.y, now)
@@ -1015,6 +1120,7 @@ internal class LuminesView(context: Context) : View(context) {
                 activeGesture = false
                 pauseGesture = false
                 sliderDragging = false
+                draggingMusicVolume = false
                 invalidate()
                 return true
             }
@@ -1024,6 +1130,7 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun handleSettingsTap(x: Float, y: Float, now: Long) {
         when {
+            musicToggleHit.contains(x, y) -> setMusicEnabled(!musicEnabled)
             sfxToggleHit.contains(x, y) -> setSfxEnabled(!sfxEnabled)
             motionToggleHit.contains(x, y) -> {
                 reduceMotion = !reduceMotion
@@ -1080,13 +1187,29 @@ internal class LuminesView(context: Context) : View(context) {
         invalidate()
     }
 
-    private fun setVolumeFromX(x: Float) {
-        if (volumeTrack.width() <= 0f) return
-        val next = ((x - volumeTrack.left) / volumeTrack.width()).coerceIn(0f, 1f)
-        if (abs(next - sfxVolume) < 0.006f) return
-        sfxVolume = next
-        audio.setVolume(next)
-        preferences.edit().putFloat("sfx_volume", next).apply()
+    private fun setMusicEnabled(enabled: Boolean) {
+        musicEnabled = enabled
+        music.setEnabled(enabled)
+        preferences.edit().putBoolean("music_enabled", enabled).apply()
+        audio.play(GameAudio.Cue.UI)
+        invalidate()
+    }
+
+    private fun setVolumeFromX(x: Float, musicSlider: Boolean) {
+        val track = if (musicSlider) musicVolumeTrack else volumeTrack
+        if (track.width() <= 0f) return
+        val next = ((x - track.left) / track.width()).coerceIn(0f, 1f)
+        val current = if (musicSlider) musicVolume else sfxVolume
+        if (abs(next - current) < 0.006f) return
+        if (musicSlider) {
+            musicVolume = next
+            music.setVolume(next)
+            preferences.edit().putFloat("music_volume", next).apply()
+        } else {
+            sfxVolume = next
+            audio.setVolume(next)
+            preferences.edit().putFloat("sfx_volume", next).apply()
+        }
         invalidate()
     }
 
@@ -1182,13 +1305,17 @@ internal class LuminesView(context: Context) : View(context) {
                 toastText = ""
                 toastStartedAt = 0L
                 clearFlashAt = 0L
+                levelUpAt = 0L
                 scorePopAt = 0L
+                observedLevel = 1
                 engine.start(nowMillis)
             }
         }
     }
 
     fun pauseForLifecycle() {
+        lifecyclePausedMusic = true
+        music.setPlaying(false)
         if (engine.mode == GameEngine.Mode.PLAYING) {
             lifecyclePausedGame = true
             pointerDown = false
@@ -1201,15 +1328,19 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     fun resumeFromLifecycle() {
+        lifecyclePausedMusic = false
         if (lifecyclePausedGame) {
             lifecyclePausedGame = false
             perform(GameAction.RESUME, SystemClock.uptimeMillis())
             invalidate()
         }
+        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
+        music.setPlaying(screenAllowsMusic)
     }
 
     override fun onDetachedFromWindow() {
         audio.release()
+        music.release()
         super.onDetachedFromWindow()
     }
 }

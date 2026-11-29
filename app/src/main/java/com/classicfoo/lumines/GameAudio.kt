@@ -5,7 +5,7 @@ import android.media.AudioAttributes
 import android.media.SoundPool
 import kotlin.random.Random
 
-/** Small, music-free one-shot sound layer for game and menu feedback. */
+/** One-shot sound-effects layer; looping background music is handled separately by GameMusic. */
 internal class GameAudio(context: Context, enabled: Boolean, volume: Float) {
     enum class Cue { UI, MOVE, TURN, SWAP, LAND, CLEAR, COMBO, GAME_OVER }
 
