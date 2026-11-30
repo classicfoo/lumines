@@ -22,7 +22,7 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal class LuminesView(context: Context, private val background: ProceduralBackgroundView) : View(context) {
+internal class LuminesView(context: Context) : View(context) {
     private enum class GestureAxis { UNDECIDED, HORIZONTAL, VERTICAL }
     private enum class GameAction {
         MOVE_LEFT, MOVE_RIGHT, ROTATE_LEFT, ROTATE_RIGHT, HARD_DROP, SWAP_COLORS, PAUSE, RESUME, START
@@ -73,8 +73,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private val footerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val rect = RectF()
     private val markPath = Path()
-    private val observedMarkedSquares = HashSet<Int>()
-    private val visibleMarkedSquares = HashSet<Int>()
     private val cogUnitPath = makeCogPath()
     private val particles = ArrayList<Particle>(80)
     private val random = Random(9421)
@@ -190,15 +188,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         updateFrameEffects(now)
         calculateBoardGeometry()
         calculateHeaderHitTargets()
-        val beatPhase = (engine.sweepProgress * 0.5f) % 1f
-        background.updateGameState(
-            nowMillis = now,
-            currentBeatPhase = beatPhase,
-            currentBpm = engine.bpm,
-            playing = engine.mode == GameEngine.Mode.PLAYING,
-            paused = engine.mode == GameEngine.Mode.PAUSED || lifecyclePausedMusic,
-            motionReduced = reduceMotion,
-        )
         drawBackdrop(canvas)
 
         if (settingsOpen) {
@@ -239,7 +228,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         if (engine.level != observedLevel && engine.mode == GameEngine.Mode.PLAYING) {
             observedLevel = engine.level
             chooseNextPalette()
-            background.onLevelChanged(engine.level, now)
             toastText = "LEVEL " + engine.level + "   ·   " + engine.bpm + " BPM"
             toastStartedAt = now
             comboToastUntil = now + 1_250L
@@ -316,7 +304,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         if (activePalette == palette) return
         activePalette = palette
         buildCachedGraphics(width, height)
-        background.setTheme(palette)
         invalidate()
     }
 
@@ -608,7 +595,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
 
         drawLandingGuide(canvas, gap)
         drawFallingPiece(canvas, now, gap)
-        drawMarkedSquares(canvas, now)
+        drawMarkedSquares(canvas)
         drawSweepBeam(canvas)
         drawClearFlash(canvas, now)
         drawParticles(canvas)
@@ -696,18 +683,8 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         }
     }
 
-    private fun drawMarkedSquares(canvas: Canvas, now: Long) {
+    private fun drawMarkedSquares(canvas: Canvas) {
         val marks = engine.markedSquares()
-        visibleMarkedSquares.clear()
-        var newlyMarked = 0
-        for (mark in marks) {
-            val key = (mark.x shl 8) or (mark.y shl 1) or mark.color
-            visibleMarkedSquares.add(key)
-            if (key !in observedMarkedSquares) newlyMarked++
-        }
-        observedMarkedSquares.retainAll(visibleMarkedSquares)
-        observedMarkedSquares.addAll(visibleMarkedSquares)
-        if (newlyMarked > 0) background.onSquaresMarked(newlyMarked, now)
         if (marks.isEmpty()) return
         val gap = cellSize * (1f - LuminesVisualTheme.TILE_FILL_RATIO) * 0.5f
         val beatPhase = (engine.sweepProgress * 0.5f) % 1f
@@ -1167,22 +1144,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
             GameEngine.EventType.CLEARED -> {
                 audio.play(GameAudio.Cue.CLEAR)
                 calculateBoardGeometry()
-                var centerX = 0f
-                var centerY = 0f
-                for (cell in event.cells) {
-                    centerX += (cell.x + 0.5f) / GameEngine.COLUMNS
-                    centerY += (cell.y + 0.5f) / GameEngine.ROWS
-                }
-                if (event.cells.isNotEmpty()) {
-                    centerX /= event.cells.size
-                    centerY /= event.cells.size
-                    centerX = (boardLeft + centerX * boardRight.minus(boardLeft)) / width.coerceAtLeast(1)
-                    centerY = (boardTop + centerY * boardBottom.minus(boardTop)) / height.coerceAtLeast(1)
-                } else {
-                    centerX = 0.5f
-                    centerY = 0.5f
-                }
-                background.onSquareCleared(event.value, now, centerX, centerY)
                 for (cell in event.cells) {
                     val cx = boardLeft + (cell.x + 0.5f) * cellSize
                     val cy = boardTop + (cell.y + 0.5f) * cellSize
@@ -1199,7 +1160,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
             GameEngine.EventType.SWEEP -> {
                 if (event.combo > 0) {
                     audio.play(GameAudio.Cue.COMBO)
-                    background.onCombo(event.combo, event.value, now)
                     toastText = "COMBO ×" + event.combo + "!"
                     toastStartedAt = now
                     comboToastUntil = now + 1_100L
@@ -1534,7 +1494,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
                 scorePopAt = 0L
                 applyPalette(LuminesVisualTheme.STARTING_PALETTE)
                 observedLevel = 1
-                background.onNewRun(nowMillis)
                 engine.start(nowMillis)
             }
         }

@@ -2,29 +2,19 @@ package com.classicfoo.lumines
 
 import android.app.Activity
 import android.os.Bundle
-import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 
 class MainActivity : Activity() {
     private lateinit var gameView: LuminesView
-    private lateinit var backgroundView: ProceduralBackgroundView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        backgroundView = ProceduralBackgroundView(this)
-        gameView = LuminesView(this, backgroundView)
+        gameView = LuminesView(this)
         val root = FrameLayout(this)
-        root.addView(
-            backgroundView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                Gravity.TOP or Gravity.LEFT,
-            ),
-        )
+        root.setBackgroundResource(R.drawable.game_background)
         root.addView(
             gameView,
             FrameLayout.LayoutParams(
@@ -39,19 +29,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        if (::backgroundView.isInitialized) backgroundView.setRenderingEnabled(true)
         if (::gameView.isInitialized) gameView.resumeFromLifecycle()
     }
 
     override fun onPause() {
         if (::gameView.isInitialized) gameView.pauseForLifecycle()
-        if (::backgroundView.isInitialized) backgroundView.setRenderingEnabled(false)
         super.onPause()
-    }
-
-    override fun onDestroy() {
-        if (::backgroundView.isInitialized) backgroundView.release()
-        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
