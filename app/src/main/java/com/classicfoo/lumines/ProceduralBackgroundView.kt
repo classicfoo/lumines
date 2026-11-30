@@ -71,6 +71,7 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
     private var isPaused = false
     private var reduceMotion = false
     private var renderingEnabled = true
+    private var lastBackgroundInvalidationMillis = 0L
     private var clearAtMillis = 0L
     private var clearStrength = 0f
     private var markAtMillis = 0L
@@ -140,7 +141,12 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
             else -> 1f
         }
 
-        if (renderingEnabled && (stateChanged || !reduceMotion)) invalidate()
+        val backgroundFrameDue = nowMillis - lastBackgroundInvalidationMillis >=
+            LuminesVisualTheme.BACKGROUND_FRAME_INTERVAL_MS
+        if (renderingEnabled && (stateChanged || (!reduceMotion && backgroundFrameDue))) {
+            lastBackgroundInvalidationMillis = nowMillis
+            invalidate()
+        }
     }
 
     fun onSquareCleared(squareCount: Int, nowMillis: Long, originX: Float, originY: Float) {
@@ -197,7 +203,10 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
     fun setRenderingEnabled(enabled: Boolean) {
         if (renderingEnabled == enabled) return
         renderingEnabled = enabled
-        if (enabled) invalidate()
+        if (enabled) {
+            lastBackgroundInvalidationMillis = 0L
+            invalidate()
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -228,9 +237,6 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (!renderingEnabled) return
         skin.draw(canvas, frame, quality)
-        if (!reduceMotion) {
-            postInvalidateDelayed(if (isPaused) 33L else 16L)
-        }
     }
 
     override fun onDetachedFromWindow() {

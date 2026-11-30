@@ -44,6 +44,7 @@ internal object LuminesVisualTheme {
 
     const val CLEAR_PULSE_DECAY_MS = 420f
     const val MARK_PULSE_DECAY_MS = 380f
+    const val BACKGROUND_FRAME_INTERVAL_MS = 33L
     const val COMBO_PULSE_DECAY_MS = 1_650f
     const val LEVEL_PULSE_DECAY_MS = 1_350f
     const val LEVEL_COLOR_TRANSITION_MS = 1_800f
