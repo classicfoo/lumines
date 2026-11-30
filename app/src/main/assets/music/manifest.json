@@ -6,7 +6,7 @@
   "loop": {
     "duration_seconds": 223.96,
     "enabled": true,
-    "runtime_tempo": "Original track speed"
+    "runtime_tempo": "Scales with gameplay BPM: 1x at 108 BPM, proportional speed increases thereafter"
   },
   "source": {
     "kind": "User-provided music",

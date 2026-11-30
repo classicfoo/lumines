@@ -10,6 +10,8 @@ internal class GameMusic(context: Context, enabled: Boolean, volume: Float) {
     private var player: MediaPlayer? = null
     private var enabled = enabled
     private var volume = volume.coerceIn(0f, 1f)
+    private var playbackSpeed = 1f
+    private var appliedPlaybackSpeed: Float? = null
     private var requestedPlayback = false
     private var prepared = false
     private var released = false
@@ -58,6 +60,13 @@ internal class GameMusic(context: Context, enabled: Boolean, volume: Float) {
         syncPlayback()
     }
 
+    fun setBpm(bpm: Int) {
+        val nextSpeed = (bpm.toFloat() / GameEngine.START_BPM).coerceIn(0.5f, 2f)
+        if (playbackSpeed == nextSpeed) return
+        playbackSpeed = nextSpeed
+        syncPlayback()
+    }
+
     fun setPlaying(value: Boolean) {
         if (requestedPlayback == value) return
         requestedPlayback = value
@@ -75,7 +84,10 @@ internal class GameMusic(context: Context, enabled: Boolean, volume: Float) {
             }
 
             applyVolume()
+            applyPlaybackSpeed(mediaPlayer)
             if (!mediaPlayer.isPlaying) mediaPlayer.start()
+        } catch (_: IllegalArgumentException) {
+            Unit
         } catch (_: IllegalStateException) {
             Unit
         }
@@ -89,6 +101,15 @@ internal class GameMusic(context: Context, enabled: Boolean, volume: Float) {
         } catch (_: IllegalStateException) {
             Unit
         }
+    }
+
+    private fun applyPlaybackSpeed(mediaPlayer: MediaPlayer) {
+        if (appliedPlaybackSpeed == playbackSpeed) return
+        val params = mediaPlayer.playbackParams
+            .setSpeed(playbackSpeed)
+            .setPitch(1f)
+        mediaPlayer.playbackParams = params
+        appliedPlaybackSpeed = playbackSpeed
     }
 
     fun release() {

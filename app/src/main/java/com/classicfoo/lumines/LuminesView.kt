@@ -234,6 +234,7 @@ internal class LuminesView(context: Context) : View(context) {
             audio.play(GameAudio.Cue.COMBO)
         }
         val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
+        music.setBpm(engine.bpm)
         music.setPlaying(screenAllowsMusic && !lifecyclePausedMusic)
     }
 
