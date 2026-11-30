@@ -26,11 +26,11 @@ internal enum class BackgroundQuality(val resolutionScale: Float, val ribbonCoun
 
 internal data class ProceduralBackgroundTheme(
     val base: Int,
-    val navy: Int,
-    val blue: Int,
-    val cyan: Int,
-    val magenta: Int,
-    val purple: Int,
+    val deep: Int,
+    val orange: Int,
+    val amber: Int,
+    val cream: Int,
+    val white: Int,
     val ribbonCount: Int = 6,
     val motionSpeed: Float = 1f,
     val distortion: Float = 1f,
@@ -268,11 +268,11 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
 private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
     private val theme = ProceduralBackgroundTheme(
         base = LuminesVisualTheme.BACKGROUND,
-        navy = LuminesVisualTheme.BACKGROUND_NAVY,
-        blue = LuminesVisualTheme.BLUE,
-        cyan = LuminesVisualTheme.CYAN,
-        magenta = LuminesVisualTheme.PINK,
-        purple = LuminesVisualTheme.PURPLE,
+        deep = LuminesVisualTheme.BACKGROUND_DEEP,
+        orange = LuminesVisualTheme.ORANGE,
+        amber = LuminesVisualTheme.AMBER,
+        cream = LuminesVisualTheme.TILE_WHITE,
+        white = LuminesVisualTheme.WHITE,
     )
     private var shaderRenderer: ShaderRenderer? = null
     private var width = 0
@@ -316,8 +316,8 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
     }
     private val ribbonPath = Path()
     private var backgroundGradient: Shader? = null
-    private var cyanAmbient: Shader? = null
-    private var magentaAmbient: Shader? = null
+    private var orangeAmbient: Shader? = null
+    private var whiteAmbient: Shader? = null
     private var vignette: Shader? = null
     private val baseY = floatArrayOf(0.025f, 0.075f, 0.955f, 0.91f, 0.50f, 0.32f)
     private val amplitude = floatArrayOf(0.016f, 0.028f, 0.018f, 0.030f, 0.072f, 0.055f)
@@ -325,15 +325,15 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
     private val frequency = floatArrayOf(5.2f, 7.4f, 6.1f, 4.8f, 3.6f, 8.2f)
     private val speed = floatArrayOf(0.35f, 0.28f, 0.33f, 0.26f, 0.22f, 0.31f)
     private val phase = floatArrayOf(0.35f, 2.1f, 4.3f, 1.4f, 5.2f, 3.0f)
-    private val ribbonColors = intArrayOf(theme.cyan, theme.blue, theme.magenta, theme.purple, theme.blue, theme.cyan)
+    private val ribbonColors = intArrayOf(theme.orange, theme.amber, theme.white, theme.cream, theme.amber, theme.orange)
 
     private fun drawCanvasFallback(canvas: Canvas, frame: ProceduralBackgroundFrame, quality: BackgroundQuality) {
         if (width <= 0 || height <= 0) return
         fallbackFill.shader = backgroundGradient
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackFill)
-        fallbackFill.shader = cyanAmbient
+        fallbackFill.shader = orangeAmbient
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackFill)
-        fallbackFill.shader = magentaAmbient
+        fallbackFill.shader = whiteAmbient
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackFill)
         fallbackFill.shader = vignette
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fallbackFill)
@@ -374,13 +374,13 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
             fallbackStroke.color = withAlpha(color, 0.35f * active)
             fallbackStroke.strokeWidth = coreWidth * 0.92f
             canvas.drawPath(ribbonPath, fallbackStroke)
-            fallbackStroke.color = withAlpha(if (ribbon % 2 == 0) LuminesVisualTheme.CYAN_HIGHLIGHT else LuminesVisualTheme.PINK_HIGHLIGHT, 0.54f * active)
+            fallbackStroke.color = withAlpha(if (ribbon % 2 == 0) LuminesVisualTheme.ORANGE_HIGHLIGHT else LuminesVisualTheme.TILE_WHITE_HIGHLIGHT, 0.54f * active)
             fallbackStroke.strokeWidth = max(1f, coreWidth * 0.11f)
             canvas.drawPath(ribbonPath, fallbackStroke)
         }
         if (frame.clearIntensity > 0f) {
             val radius = frame.clearAgeSeconds * 0.38f * height
-            fallbackStroke.color = withAlpha(theme.cyan, frame.clearIntensity * 0.16f)
+            fallbackStroke.color = withAlpha(theme.amber, frame.clearIntensity * 0.16f)
             fallbackStroke.strokeWidth = max(1f, min(width, height) * 0.004f)
             canvas.drawCircle(frame.clearOriginX * width, frame.clearOriginY * height, radius, fallbackStroke)
         }
@@ -403,11 +403,11 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
 
         init {
             shader.setColorUniform("u_base", theme.base)
-            shader.setColorUniform("u_navy", theme.navy)
-            shader.setColorUniform("u_blue", theme.blue)
-            shader.setColorUniform("u_cyan", theme.cyan)
-            shader.setColorUniform("u_magenta", theme.magenta)
-            shader.setColorUniform("u_purple", theme.purple)
+            shader.setColorUniform("u_deep", theme.deep)
+            shader.setColorUniform("u_orange", theme.orange)
+            shader.setColorUniform("u_amber", theme.amber)
+            shader.setColorUniform("u_cream", theme.cream)
+            shader.setColorUniform("u_white", theme.white)
             shader.setFloatUniform("u_resolution", width.toFloat(), height.toFloat())
             shader.setFloatUniform("u_ribbonCount", min(quality.ribbonCount, theme.ribbonCount).toFloat())
             shader.setFloatUniform("u_motionSpeed", theme.motionSpeed)
@@ -443,11 +443,11 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
     companion object {
         private const val RIBBON_SHADER = """
             layout(color) uniform half4 u_base;
-            layout(color) uniform half4 u_navy;
-            layout(color) uniform half4 u_blue;
-            layout(color) uniform half4 u_cyan;
-            layout(color) uniform half4 u_magenta;
-            layout(color) uniform half4 u_purple;
+            layout(color) uniform half4 u_deep;
+            layout(color) uniform half4 u_orange;
+            layout(color) uniform half4 u_amber;
+            layout(color) uniform half4 u_cream;
+            layout(color) uniform half4 u_white;
             uniform float2 u_resolution;
             uniform float u_time;
             uniform float u_beatPhase;
@@ -489,9 +489,9 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
                 float body = exp(-d * d * 2.6) * 0.16;
                 float core = (1.0 - smoothstep(0.0, 0.18, d)) * 0.38;
                 float hue = 0.5 + 0.5 * sin(x * 3.8 + time * 0.12 + phase + colorOffset);
-                float3 cyanBlue = mix(u_blue.rgb, u_cyan.rgb, 0.34 + 0.52 * hue);
-                float3 pinkPurple = mix(u_purple.rgb, u_magenta.rgb, 0.30 + 0.58 * hue);
-                float3 ribbonColor = mix(cyanBlue, pinkPurple, smoothstep(0.28, 0.82, hue + u_levelTint * 0.22));
+                float3 orangeRange = mix(u_orange.rgb, u_amber.rgb, 0.24 + 0.48 * hue);
+                float3 ivoryRange = mix(u_cream.rgb, u_white.rgb, 0.18 + 0.58 * hue);
+                float3 ribbonColor = mix(orangeRange, ivoryRange, smoothstep(0.25, 0.86, hue + u_levelTint * 0.22));
                 float energy = 1.0 + u_beatIntensity * u_beatResponse +
                                u_clearIntensity * 0.44 + u_comboIntensity * 0.36 + u_levelPulse * 0.10;
                 return ribbonColor * (bloom + body + core) * brightness * energy * u_glow;
@@ -508,13 +508,13 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
                 float outsideBoard = smoothstep(-0.035, 0.075, boardD);
                 float edgeDistance = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
                 float edgeGlow = exp(-edgeDistance * 5.2);
-                float3 color = mix(u_base.rgb, u_navy.rgb, 0.18 + 0.18 * uv.y);
-                color += u_blue.rgb * edgeGlow * (0.075 + u_markIntensity * 0.032);
+                float3 color = mix(u_base.rgb, u_deep.rgb, 0.18 + 0.18 * uv.y);
+                color += u_amber.rgb * edgeGlow * (0.075 + u_markIntensity * 0.032);
                 float leftAura = exp(-length((uv - float2(0.08, 0.18)) * float2(u_resolution.x / u_resolution.y, 1.0)) * 5.2);
                 float rightAura = exp(-length((uv - float2(0.94, 0.82)) * float2(u_resolution.x / u_resolution.y, 1.0)) * 5.0);
-                color += u_cyan.rgb * leftAura * 0.12;
-                color += u_magenta.rgb * rightAura * 0.095;
-                color += u_purple.rgb * (leftAura + rightAura) * 0.035;
+                color += u_orange.rgb * leftAura * 0.11;
+                color += u_white.rgb * rightAura * 0.075;
+                color += u_amber.rgb * (leftAura + rightAura) * 0.035;
 
                 float2 ribbonUV = uv;
                 ribbonUV.y += beatDisplace;
@@ -532,12 +532,12 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
                 float centralShade = mix(0.18, 1.0, outsideBoard);
                 color += ribbons * centralShade * u_gameplayResponse;
                 float pulse = u_clearIntensity * 0.030 + u_comboIntensity * 0.020 + u_levelPulse * 0.012;
-                color += mix(u_blue.rgb, u_magenta.rgb, u_levelTint) * pulse * (0.35 + edgeGlow);
+                color += mix(u_orange.rgb, u_white.rgb, u_levelTint) * pulse * (0.35 + edgeGlow);
                 float rippleRadius = u_clearAge * 0.38;
                 float rippleDistance = length((uv - u_clearOrigin) * float2(u_resolution.x / u_resolution.y, 1.0));
                 float rippleDelta = rippleDistance - rippleRadius;
                 float ripple = exp(-rippleDelta * rippleDelta * 1400.0) * u_clearIntensity;
-                color += mix(u_cyan.rgb, u_magenta.rgb, smoothstep(0.0, 0.20, rippleRadius)) * ripple * 0.055 * centralShade;
+                color += mix(u_amber.rgb, u_white.rgb, smoothstep(0.0, 0.20, rippleRadius)) * ripple * 0.055 * centralShade;
                 float vignette = 1.0 - smoothstep(0.28, 0.78, length((uv - 0.5) * float2(u_resolution.x / u_resolution.y, 1.0))) * 0.42;
                 color *= vignette;
                 color = min(color, float3(0.72, 0.72, 0.72));
@@ -549,19 +549,19 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
     private fun buildFallbackShaders(width: Int, height: Int) {
         backgroundGradient = LinearGradient(
             0f, 0f, 0f, height.toFloat(),
-            intArrayOf(theme.base, theme.navy, theme.base),
+            intArrayOf(theme.base, theme.deep, theme.base),
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
         val radius = max(width, height).toFloat() * 0.62f
-        cyanAmbient = RadialGradient(
+        orangeAmbient = RadialGradient(
             width * 0.08f, height * 0.20f, radius,
-            intArrayOf(withAlpha(theme.cyan, 0.13f), withAlpha(theme.blue, 0.065f), Color.TRANSPARENT),
+            intArrayOf(withAlpha(theme.orange, 0.13f), withAlpha(theme.amber, 0.065f), Color.TRANSPARENT),
             floatArrayOf(0f, 0.42f, 1f), Shader.TileMode.CLAMP,
         )
-        magentaAmbient = RadialGradient(
+        whiteAmbient = RadialGradient(
             width * 0.93f, height * 0.80f, radius * 0.86f,
-            intArrayOf(withAlpha(theme.magenta, 0.11f), withAlpha(theme.purple, 0.055f), Color.TRANSPARENT),
+            intArrayOf(withAlpha(theme.white, 0.085f), withAlpha(theme.cream, 0.045f), Color.TRANSPARENT),
             floatArrayOf(0f, 0.46f, 1f), Shader.TileMode.CLAMP,
         )
         vignette = RadialGradient(

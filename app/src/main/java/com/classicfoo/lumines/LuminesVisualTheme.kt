@@ -2,26 +2,31 @@ package com.classicfoo.lumines
 
 /** Shared palette and scale rules for the procedural Lumines presentation. */
 internal object LuminesVisualTheme {
-    const val BACKGROUND = 0xFF030610.toInt()
-    const val BACKGROUND_NAVY = 0xFF080F24.toInt()
-    const val BOARD = 0xFF080F1E.toInt()
-    const val GRID = 0xFF17283D.toInt()
-    const val PANEL = 0xFF111A2B.toInt()
-    const val PANEL_LIGHT = 0xFF19243A.toInt()
+    const val BACKGROUND = 0xFF050403.toInt()
+    const val BACKGROUND_DEEP = 0xFF120B07.toInt()
+    const val BOARD = 0xFF0B0907.toInt()
+    const val GRID = 0xFF302319.toInt()
+    const val PANEL = 0xFF15110D.toInt()
+    const val PANEL_LIGHT = 0xFF211810.toInt()
+    const val PANEL_BORDER = 0xFF493522.toInt()
+    const val SWEEP_TRACK = 0xFF302016.toInt()
+    const val SWEEP_TICK = 0x55775B3F
+    const val TOGGLE_OFF = 0xFF493B2E.toInt()
+    const val PRIMARY_BUTTON_TEXT = 0xFF291507.toInt()
+    const val OVERLAY_SCRIM = 0xD8080604.toInt()
 
-    const val CYAN = 0xFF30DFF5.toInt()
-    const val CYAN_TOP = 0xFF8CF5FF.toInt()
-    const val CYAN_HIGHLIGHT = 0xFFA5F7FF.toInt()
-    const val CYAN_DARK = 0xFF16B8D8.toInt()
-    const val BLUE = 0xFF168CFF.toInt()
-    const val PINK = 0xFFFF4DB5.toInt()
-    const val PINK_TOP = 0xFFFFD0EC.toInt()
-    const val PINK_HIGHLIGHT = 0xFFFFB0DF.toInt()
-    const val PINK_DARK = 0xFFD9278B.toInt()
-    const val PURPLE = 0xFF793DDE.toInt()
-    const val GOLD = 0xFFFFDC65.toInt()
-    const val WHITE = 0xFFF4F8FF.toInt()
-    const val MUTED = 0xFF9DB5CC.toInt()
+    const val ORANGE = 0xFFF47C20.toInt()
+    const val ORANGE_TOP = 0xFFFFC46B.toInt()
+    const val ORANGE_HIGHLIGHT = 0xFFFFE5BF.toInt()
+    const val ORANGE_DARK = 0xFFC9520B.toInt()
+    const val TILE_WHITE = 0xFFF0ECE4.toInt()
+    const val TILE_WHITE_TOP = 0xFFFFFFFF.toInt()
+    const val TILE_WHITE_HIGHLIGHT = 0xFFFFFCF6.toInt()
+    const val TILE_WHITE_DARK = 0xFFC8BFB2.toInt()
+    const val AMBER = 0xFFFFC45F.toInt()
+    const val GOLD = 0xFFFFD36F.toInt()
+    const val WHITE = 0xFFFFF8EF.toInt()
+    const val MUTED = 0xFFB8A796.toInt()
 
     const val TILE_FILL_RATIO = 0.92f
     const val TILE_CORNER_RATIO = 0.07f
@@ -36,10 +41,10 @@ internal object LuminesVisualTheme {
     const val BOARD_CORNER_RATIO = 0.11f
     const val BOARD_GRID_ALPHA = 0.67f
     const val BOARD_GRID_WIDTH_RATIO = 0.010f
-    const val BOARD_GLOW_CYAN_ALPHA = 0.09f
-    const val BOARD_GLOW_MAGENTA_ALPHA = 0.045f
-    const val BOARD_GLOW_CYAN_WIDTH_RATIO = 0.12f
-    const val BOARD_GLOW_MAGENTA_WIDTH_RATIO = 0.055f
+    const val BOARD_GLOW_ORANGE_ALPHA = 0.09f
+    const val BOARD_GLOW_WHITE_ALPHA = 0.035f
+    const val BOARD_GLOW_ORANGE_WIDTH_RATIO = 0.12f
+    const val BOARD_GLOW_WHITE_WIDTH_RATIO = 0.055f
     const val BOARD_BORDER_WIDTH_RATIO = 0.025f
 
     const val CLEAR_PULSE_DECAY_MS = 420f
