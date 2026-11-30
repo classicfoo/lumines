@@ -2,20 +2,26 @@ package com.classicfoo.lumines
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.Typeface
+import android.os.Build
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -36,6 +42,8 @@ internal class LuminesView(context: Context) : View(context) {
         private const val WHITE = LuminesVisualTheme.WHITE
         private const val MUTED = LuminesVisualTheme.MUTED
         private const val GOLD = LuminesVisualTheme.GOLD
+        private const val MAX_PARTICLES = 48
+        private const val MAX_CLEAR_TILES = 128
     }
 
     private val preferences = context.getSharedPreferences("lumines", Context.MODE_PRIVATE)
@@ -62,6 +70,8 @@ internal class LuminesView(context: Context) : View(context) {
         strokeJoin = Paint.Join.ROUND
     }
     private val tileBitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val backgroundPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val emblemPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val boardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val boardGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val boardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -72,34 +82,59 @@ internal class LuminesView(context: Context) : View(context) {
     private val headerDividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val footerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val rect = RectF()
+    private val backgroundSource = Rect()
+    private val backgroundDestination = RectF()
     private val markPath = Path()
     private val cogUnitPath = makeCogPath()
-    private val particles = ArrayList<Particle>(80)
+    private val particles = ArrayList<Particle>(MAX_PARTICLES)
+    private val particlePool = ArrayList<Particle>(MAX_PARTICLES)
+    private val clearingTiles = ArrayList<ClearingTile>(MAX_CLEAR_TILES)
     private val random = Random(9421)
     private val paletteRandom = Random.Default
     private var activePalette = LuminesVisualTheme.STARTING_PALETTE
     private val accentColor: Int get() = activePalette.accent
     private val secondaryColor: Int get() = activePalette.secondary
-    private val accentHighlight: Int get() = activePalette.accentHighlight
+    private val accentHighlight: Int get() = activePalette.hudAccent
     private val secondaryHighlight: Int get() = activePalette.secondaryHighlight
-    private var firstTileBitmap: Bitmap? = null
-    private var secondTileBitmap: Bitmap? = null
+    private var crystalTileBitmap: Bitmap? = null
+    private var crystalEmblemBitmap: Bitmap? = null
+    private var menuBackgroundBitmap: Bitmap? = null
+    private var gameplayBackgroundBitmap: Bitmap? = null
+    private var firstTileColorFilter: ColorFilter? = null
+    private var secondTileColorFilter: ColorFilter? = null
+    private var gameplayBackgroundResourceId = activePalette.backgroundResId
     private var boardBorderShader: Shader? = null
     private var settingsBorderShader: Shader? = null
     private var pauseBorderShader: Shader? = null
+    private var titleButtonShader: Shader? = null
+    private var resultsButtonShader: Shader? = null
     private var pressedHeaderControl = 0
+    private var safeInsetLeft = 0f
+    private var safeInsetTop = 0f
+    private var safeInsetRight = 0f
+    private var safeInsetBottom = 0f
+    private var showTitleFromGameOver = false
+    private var bestAtRunStart = engine.best
+    private var runCompleteAt = 0L
+    private var pressedButtonId = 0
+    private var buttonScaleFrom = 1f
+    private var buttonScaleTo = 1f
+    private var buttonScaleStartedAt = 0L
+    private var buttonScaleAnimating = false
 
-    private data class Particle(
-        var x: Float,
-        var y: Float,
-        var vx: Float,
-        var vy: Float,
-        val color: Int,
-        val size: Float,
-        var age: Float,
-        val lifetime: Float,
-        val diamond: Boolean,
-    )
+    private class Particle {
+        var x = 0f
+        var y = 0f
+        var vx = 0f
+        var vy = 0f
+        var color = WHITE
+        var size = 0f
+        var age = 0f
+        var lifetime = 0f
+        var diamond = false
+    }
+
+    private data class ClearingTile(val x: Int, val y: Int, val color: Int, val startedAt: Long, val duration: Long)
 
     private var cellSize = 1f
     private var boardLeft = 0f
@@ -110,6 +145,8 @@ internal class LuminesView(context: Context) : View(context) {
     private val headerSettingsHit = RectF()
     private val headerPauseHit = RectF()
     private val startHit = RectF()
+    private val playAgainHit = RectF()
+    private val backToStartHit = RectF()
     private val titleSettingsHit = RectF()
     private val musicToggleHit = RectF()
     private val resumeHit = RectF()
@@ -170,7 +207,32 @@ internal class LuminesView(context: Context) : View(context) {
     init {
         isFocusable = true
         setLayerType(LAYER_TYPE_HARDWARE, null)
+        menuBackgroundBitmap = decodeBitmap(R.drawable.lumines_title_background)
+        gameplayBackgroundBitmap = decodeBitmap(activePalette.backgroundResId)
+        crystalTileBitmap = decodeBitmap(R.drawable.lumines_crystal_tile)
+        crystalEmblemBitmap = decodeBitmap(R.drawable.lumines_crystal_emblem)
+        updateTileColorFilters()
         music.setPlaying(true)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestApplyInsets()
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val cutout = insets.displayCutout
+            safeInsetLeft = cutout?.safeInsetLeft?.toFloat() ?: 0f
+            safeInsetTop = cutout?.safeInsetTop?.toFloat() ?: 0f
+            safeInsetRight = cutout?.safeInsetRight?.toFloat() ?: 0f
+            safeInsetBottom = cutout?.safeInsetBottom?.toFloat() ?: 0f
+            calculateBoardGeometry()
+            calculateHeaderHitTargets()
+            buildCachedGraphics(width, height)
+            invalidate()
+        }
+        return super.onApplyWindowInsets(insets)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -185,21 +247,27 @@ internal class LuminesView(context: Context) : View(context) {
         val now = SystemClock.uptimeMillis()
         engine.advance(now)
         syncMusicAndLevel(now)
+        if (buttonScaleAnimating) currentButtonScale(now)
         updateFrameEffects(now)
         calculateBoardGeometry()
         calculateHeaderHitTargets()
         drawBackdrop(canvas)
+        val titleScreen = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver
 
         if (settingsOpen) {
-            if (engine.mode != GameEngine.Mode.INTRO) {
+            if (titleScreen) {
+                drawTitleScreen(canvas, now)
+            } else {
                 drawHeader(canvas, now)
                 drawBoard(canvas, now)
                 drawFooter(canvas)
             }
             if (tutorialOpen) drawTutorialOverlay(canvas, now) else drawSettingsOverlay(canvas, now)
+        } else if (titleScreen) {
+            drawTitleScreen(canvas, now)
         } else {
             when (engine.mode) {
-                GameEngine.Mode.INTRO -> drawTitleScreen(canvas, now)
+                GameEngine.Mode.INTRO -> Unit
                 GameEngine.Mode.PLAYING -> {
                     drawHeader(canvas, now)
                     drawBoard(canvas, now)
@@ -220,10 +288,9 @@ internal class LuminesView(context: Context) : View(context) {
                 }
             }
         }
-        if (!settingsOpen && engine.mode != GameEngine.Mode.INTRO) drawToast(canvas, now)
-        postInvalidateDelayed(
-            if (engine.mode == GameEngine.Mode.PLAYING || engine.mode == GameEngine.Mode.INTRO) 16L else 32L,
-        )
+        if (!settingsOpen && !titleScreen && engine.mode != GameEngine.Mode.INTRO && engine.mode != GameEngine.Mode.GAME_OVER) drawToast(canvas, now)
+        val revealActive = engine.mode == GameEngine.Mode.GAME_OVER && !showTitleFromGameOver && now - runCompleteAt < 220L
+        if (engine.mode == GameEngine.Mode.PLAYING || buttonScaleAnimating || revealActive) postInvalidateDelayed(16L)
     }
 
     private fun syncMusicAndLevel(now: Long) {
@@ -235,52 +302,49 @@ internal class LuminesView(context: Context) : View(context) {
             comboToastUntil = now + 1_250L
             audio.play(GameAudio.Cue.COMBO)
         }
-        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
+        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver || engine.mode == GameEngine.Mode.PLAYING
         music.setBpm(engine.bpm)
         music.setPlaying(screenAllowsMusic && !lifecyclePausedMusic)
     }
 
     private fun calculateBoardGeometry() {
         if (width <= 0 || height <= 0) return
-        val usableCellWidth = width * 0.84f / GameEngine.COLUMNS
-        val usableCellHeight = height * 0.82f / GameEngine.ROWS
+        val availableWidth = (width - safeInsetLeft - safeInsetRight).coerceAtLeast(1f)
+        val availableHeight = (height - safeInsetTop - safeInsetBottom).coerceAtLeast(1f)
+        val usableCellWidth = availableWidth * 0.96f / GameEngine.COLUMNS
+        val usableCellHeight = availableHeight * 0.82f / GameEngine.ROWS
         cellSize = min(usableCellWidth, usableCellHeight).coerceAtLeast(1f)
         val boardWidth = cellSize * GameEngine.COLUMNS
         val boardHeight = cellSize * GameEngine.ROWS
-        boardLeft = (width - boardWidth) * 0.5f
-        boardTop = height * 0.105f
+        boardLeft = safeInsetLeft + (availableWidth - boardWidth) * 0.5f
+        boardTop = safeInsetTop + availableHeight * 0.095f
         boardRight = boardLeft + boardWidth
         boardBottom = boardTop + boardHeight
     }
 
     private fun calculateHeaderHitTargets() {
         val h = height.toFloat()
-        val size = max(h * 0.09f, 36f * resources.displayMetrics.density)
-        val settingsX = width * 0.91f
-        val pauseX = width * 0.972f
-        val centerY = h * 0.054f
+        val size = max(h * 0.09f, 48f * resources.displayMetrics.density)
+        val pauseX = width - safeInsetRight - size * 0.58f
+        val settingsX = pauseX - size * 1.24f
+        val centerY = safeInsetTop + (h - safeInsetTop - safeInsetBottom) * 0.055f
         headerSettingsHit.set(settingsX - size * 0.5f, centerY - size * 0.5f, settingsX + size * 0.5f, centerY + size * 0.5f)
         headerPauseHit.set(pauseX - size * 0.5f, centerY - size * 0.5f, pauseX + size * 0.5f, centerY + size * 0.5f)
-        val titleButtonWidth = min(width * 0.24f, h * 0.88f)
-        titleSettingsHit.set(width * 0.5f - titleButtonWidth * 0.55f, h * 0.79f, width * 0.5f + titleButtonWidth * 0.55f, h * 0.87f)
+        val density = resources.displayMetrics.density
+        val titleTargetWidth = max(48f * density, h * 0.40f)
+        val titleTargetHeight = max(48f * density, h * 0.075f)
+        val titleSettingsY = safeInsetTop + (h - safeInsetTop - safeInsetBottom) * 0.84f
+        titleSettingsHit.set(
+            width * 0.5f - titleTargetWidth * 0.5f,
+            titleSettingsY - titleTargetHeight * 0.5f,
+            width * 0.5f + titleTargetWidth * 0.5f,
+            titleSettingsY + titleTargetHeight * 0.5f,
+        )
     }
 
     private fun buildCachedGraphics(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
-        firstTileBitmap?.recycle()
-        secondTileBitmap?.recycle()
-        firstTileBitmap = createTileBitmap(
-            activePalette.first.color,
-            activePalette.first.top,
-            activePalette.first.highlight,
-            activePalette.first.dark,
-        )
-        secondTileBitmap = createTileBitmap(
-            activePalette.second.color,
-            activePalette.second.top,
-            activePalette.second.highlight,
-            activePalette.second.dark,
-        )
+        updateTileColorFilters()
         boardBorderShader = SweepGradient(
             (boardLeft + boardRight) * 0.5f,
             (boardTop + boardBottom) * 0.5f,
@@ -289,7 +353,31 @@ internal class LuminesView(context: Context) : View(context) {
         )
         settingsBorderShader = iconBorderShader(headerSettingsHit)
         pauseBorderShader = iconBorderShader(headerPauseHit)
+        titleButtonShader = LinearGradient(
+            0f, h * 0.645f, 0f, h * 0.745f,
+            intArrayOf(LuminesVisualTheme.ORANGE_TOP, LuminesVisualTheme.ORANGE, LuminesVisualTheme.ORANGE_DARK),
+            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP,
+        )
+        resultsButtonShader = LinearGradient(
+            0f, h * 0.665f, 0f, h * 0.755f,
+            intArrayOf(activePalette.first.top, activePalette.first.color, activePalette.first.dark),
+            floatArrayOf(0f, 0.48f, 1f), Shader.TileMode.CLAMP,
+        )
     }
+
+    private fun updateTileColorFilters() {
+        firstTileColorFilter = PorterDuffColorFilter(activePalette.first.color, PorterDuff.Mode.MULTIPLY)
+        secondTileColorFilter = PorterDuffColorFilter(activePalette.second.color, PorterDuff.Mode.MULTIPLY)
+    }
+
+    private fun decodeBitmap(resourceId: Int): Bitmap? = BitmapFactory.decodeResource(
+        resources,
+        resourceId,
+        BitmapFactory.Options().apply {
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        },
+    )
 
     private fun iconBorderShader(hit: RectF): Shader {
         val visibleSize = max(1f, hit.width() * 0.78f)
@@ -306,6 +394,11 @@ internal class LuminesView(context: Context) : View(context) {
     private fun applyPalette(palette: LuminesColorTheme) {
         if (activePalette == palette) return
         activePalette = palette
+        if (gameplayBackgroundResourceId != palette.backgroundResId) {
+            gameplayBackgroundBitmap?.recycle()
+            gameplayBackgroundBitmap = decodeBitmap(palette.backgroundResId)
+            gameplayBackgroundResourceId = palette.backgroundResId
+        }
         buildCachedGraphics(width, height)
         invalidate()
     }
@@ -313,59 +406,6 @@ internal class LuminesView(context: Context) : View(context) {
     private fun chooseNextPalette() {
         val choices = LuminesVisualTheme.LEVEL_PALETTES.filter { it != activePalette }
         if (choices.isNotEmpty()) applyPalette(choices[paletteRandom.nextInt(choices.size)])
-    }
-
-    private fun createTileBitmap(color: Int, top: Int, highlight: Int, deep: Int): Bitmap {
-        val tilePixels = max(40, (cellSize * LuminesVisualTheme.TILE_BITMAP_RESOLUTION_SCALE).toInt()).coerceAtMost(256)
-        val bitmapPixels = (tilePixels * (1f + 2f * LuminesVisualTheme.TILE_BLEED_RATIO)).toInt().coerceAtLeast(tilePixels + 2)
-        val bitmap = Bitmap.createBitmap(bitmapPixels, bitmapPixels, Bitmap.Config.ARGB_8888)
-        val bitmapCanvas = Canvas(bitmap)
-        val margin = (bitmapPixels - tilePixels) * 0.5f
-        val body = RectF(margin, margin, margin + tilePixels, margin + tilePixels)
-        val radius = tilePixels * LuminesVisualTheme.TILE_CORNER_RATIO
-
-        val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = withAlpha(color, LuminesVisualTheme.TILE_GLOW_OPACITY)
-            maskFilter = BlurMaskFilter(tilePixels * LuminesVisualTheme.TILE_GLOW_RATIO, BlurMaskFilter.Blur.NORMAL)
-        }
-        bitmapCanvas.drawRoundRect(body, radius, radius, glowPaint)
-        glowPaint.maskFilter = null
-
-        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                body.left, body.top, body.right, body.bottom,
-                intArrayOf(top, color, deep),
-                floatArrayOf(0f, LuminesVisualTheme.TILE_GRADIENT_MID_STOP, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        bitmapCanvas.drawRoundRect(body, radius, radius, tilePaint)
-
-        val topLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(
-                body.left, body.top, body.left, body.bottom,
-                intArrayOf(withAlpha(0xFFFFFFFF.toInt(), 0.60f), withAlpha(highlight, 0.20f), 0x00FFFFFF, 0x00000000),
-                floatArrayOf(0f, LuminesVisualTheme.TILE_TOP_HIGHLIGHT_STOP, 0.42f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-        bitmapCanvas.drawRoundRect(body, radius, radius, topLightPaint)
-
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = max(1f, tilePixels * LuminesVisualTheme.TILE_BORDER_RATIO)
-            this.color = withAlpha(highlight, 0.86f)
-        }
-        val borderInset = borderPaint.strokeWidth * 0.5f
-        body.inset(borderInset, borderInset)
-        bitmapCanvas.drawRoundRect(body, radius, radius, borderPaint)
-        borderPaint.color = withAlpha(highlight, 0.50f)
-        borderPaint.strokeWidth = max(1f, tilePixels * 0.011f)
-        bitmapCanvas.drawLine(body.left + radius, body.top + borderInset, body.right - radius, body.top + borderInset, borderPaint)
-        bitmapCanvas.drawLine(body.left + borderInset, body.top + radius, body.left + borderInset, body.bottom - radius, borderPaint)
-        borderPaint.color = withAlpha(deep, 0.42f)
-        bitmapCanvas.drawLine(body.left + radius, body.bottom - borderInset, body.right - radius, body.bottom - borderInset, borderPaint)
-        return bitmap
     }
 
     private fun makeCogPath(): Path {
@@ -387,58 +427,75 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun drawBackdrop(canvas: Canvas) {
-        canvas.drawColor(0x00000000, PorterDuff.Mode.CLEAR)
+        val titleScreen = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver
+        val bitmap = if (titleScreen) menuBackgroundBitmap else gameplayBackgroundBitmap
+        if (bitmap == null || bitmap.isRecycled) {
+            canvas.drawColor(LuminesVisualTheme.BACKGROUND)
+            return
+        }
+        val viewAspect = width.toFloat() / height.coerceAtLeast(1)
+        val bitmapAspect = bitmap.width.toFloat() / bitmap.height
+        if (bitmapAspect > viewAspect) {
+            val sourceWidth = (bitmap.height * viewAspect).toInt().coerceIn(1, bitmap.width)
+            val left = (bitmap.width - sourceWidth) / 2
+            backgroundSource.set(left, 0, left + sourceWidth, bitmap.height)
+        } else {
+            val sourceHeight = (bitmap.width / viewAspect).toInt().coerceIn(1, bitmap.height)
+            val top = (bitmap.height - sourceHeight) / 2
+            backgroundSource.set(0, top, bitmap.width, top + sourceHeight)
+        }
+        backgroundDestination.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(bitmap, backgroundSource, backgroundDestination, backgroundPaint)
     }
 
     private fun drawTitleScreen(canvas: Canvas, now: Long) {
         val h = height.toFloat()
-        val logoSize = h * 0.16f
+        val logoSize = h * 0.215f
         val logoLeft = (width - logoSize) * 0.5f
-        val logoTop = h * 0.255f
-        val rotation = titleLogoRotation(now)
-        canvas.save()
-        canvas.rotate(rotation, width * 0.5f, logoTop + logoSize * 0.5f)
+        val logoTop = safeInsetTop + (h - safeInsetTop - safeInsetBottom) * 0.205f
         drawMark(canvas, logoLeft, logoTop, logoSize)
-        canvas.restore()
-
         drawTrackedText(canvas, "LUMINES", width * 0.5f, h * 0.535f, h * 0.072f, h * 0.015f, WHITE)
-        val beat = 0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat()
         drawButton(
-            canvas, startHit, width * 0.5f, h * 0.695f,
-            min(width * 0.24f, h * 0.88f), h * 0.09f,
-            "PLAY", accentColor, true, now, beat,
+            canvas, startHit, width * 0.5f, safeInsetTop + (h - safeInsetTop - safeInsetBottom) * 0.685f,
+            min(width * 0.33f, h * 1.22f), h * 0.105f,
+            "PLAY", LuminesVisualTheme.ORANGE, true, now,
         )
-        drawText(canvas, "SETTINGS", width * 0.5f, h * 0.825f, h * 0.016f, MUTED, Paint.Align.CENTER, true)
-        drawText(
-            canvas,
-            "BEST  " + engine.best.toString().padStart(6, '0'),
-            width * 0.5f,
-            h * 0.963f,
-            h * 0.014f,
-            withAlpha(MUTED, 0.76f),
-            Paint.Align.CENTER,
-            true,
-        )
+        drawTitleSettingsControl(canvas, now)
     }
 
-    private fun titleLogoRotation(now: Long): Float {
-        if (reduceMotion) return 0f
-        val rotationPeriod = (8f * 60_000f / engine.bpm).toLong().coerceAtLeast(1L)
-        val cycle = (now % rotationPeriod) / rotationPeriod.toFloat()
-        fun ease(value: Float): Float {
-            val t = value.coerceIn(0f, 1f)
-            return t * t * (3f - 2f * t)
-        }
-        return when {
-            cycle < 0.14f -> 90f * ease(cycle / 0.14f)
-            cycle < 0.55f -> 90f
-            cycle < 0.69f -> 90f * (1f - ease((cycle - 0.55f) / 0.14f))
-            else -> 0f
-        }
+    private fun drawTitleSettingsControl(canvas: Canvas, now: Long) {
+        val cx = titleSettingsHit.centerX()
+        val cy = titleSettingsHit.centerY()
+        val scale = buttonScaleFor(2, now)
+        val density = resources.displayMetrics.density
+        val circleRadius = max(height * 0.031f, density * 18f)
+        val gearRadius = max(height * 0.020f, density * 13f)
+        canvas.save()
+        canvas.scale(scale, scale, cx, cy)
+        fill.color = withAlpha(LuminesVisualTheme.PANEL_LIGHT, 0.72f)
+        canvas.drawCircle(cx, cy, circleRadius, fill)
+        stroke.color = withAlpha(accentHighlight, 0.30f)
+        stroke.strokeWidth = max(1f, height * 0.0015f)
+        canvas.drawCircle(cx, cy, circleRadius, stroke)
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.scale(gearRadius * 0.82f, gearRadius * 0.82f)
+        iconPaint.color = WHITE
+        canvas.drawPath(cogUnitPath, iconPaint)
+        iconPaint.color = PANEL_LIGHT
+        canvas.drawCircle(0f, 0f, 0.31f, iconPaint)
+        iconPaint.color = accentHighlight
+        iconPaint.style = Paint.Style.STROKE
+        iconPaint.strokeWidth = 0.075f
+        canvas.drawCircle(0f, 0f, 0.30f, iconPaint)
+        iconPaint.style = Paint.Style.FILL
+        canvas.restore()
+        drawTrackedText(canvas, "SETTINGS", cx + height * 0.12f, cy + height * 0.006f, max(height * 0.015f, spSize(10f)), height * 0.0024f, withAlpha(WHITE, 0.83f))
+        canvas.restore()
     }
 
     private fun drawTrackedText(canvas: Canvas, value: String, centerX: Float, y: Float, size: Float, spacing: Float, color: Int) {
-        textPaint.textSize = size
+        textPaint.textSize = max(size, spSize(9f))
         textPaint.color = color
         textPaint.textAlign = Paint.Align.LEFT
         textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
@@ -455,22 +512,34 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawHeader(canvas: Canvas, now: Long) {
         val h = height.toFloat()
-        val top = h * 0.03f
+        val top = safeInsetTop + h * 0.014f
+        val scoreX = safeInsetLeft + max(width * 0.035f, h * 0.025f)
         val scorePulse = if (scorePopAt == 0L) 1f else {
             val elapsed = now - scorePopAt
             if (elapsed > 420L) 1f else 1f + 0.12f * (1f - elapsed / 420f) * sin(elapsed * 0.036).toFloat().coerceAtLeast(0f)
         }
-        drawText(canvas, "SCORE", width * 0.045f, top + h * 0.01f, h * 0.012f, MUTED, Paint.Align.LEFT, true)
-        drawText(canvas, engine.score.toString().padStart(6, '0'), width * 0.045f, top + h * 0.058f, h * 0.041f * scorePulse, WHITE, Paint.Align.LEFT, true, tabular = true)
+        drawText(canvas, "SCORE", scoreX, top + h * 0.012f, h * 0.012f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.score.toString().padStart(6, '0'), scoreX, top + h * 0.058f, h * 0.039f * scorePulse, WHITE, Paint.Align.LEFT, true, tabular = true)
         headerDividerPaint.color = withAlpha(accentHighlight, 0.30f)
         headerDividerPaint.strokeWidth = max(1f, h * 0.0017f)
-        canvas.drawLine(width * 0.192f, top + h * 0.012f, width * 0.192f, top + h * 0.062f, headerDividerPaint)
-        drawText(canvas, "BEST", width * 0.22f, top + h * 0.01f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
-        drawText(canvas, engine.best.toString().padStart(6, '0'), width * 0.22f, top + h * 0.052f, h * 0.024f, WHITE, Paint.Align.LEFT, true, tabular = true)
+        canvas.drawLine(width * 0.16f, top + h * 0.012f, width * 0.16f, top + h * 0.062f, headerDividerPaint)
+        val bestX = safeInsetLeft + width * 0.19f
+        drawText(canvas, "BEST", bestX, top + h * 0.012f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.best.toString().padStart(6, '0'), bestX, top + h * 0.052f, h * 0.024f, WHITE, Paint.Align.LEFT, true, tabular = true)
+
+        canvas.drawLine(width * 0.35f, top + h * 0.012f, width * 0.35f, top + h * 0.062f, headerDividerPaint)
+        val levelX = width * 0.405f
+        drawText(canvas, "LEVEL", levelX, top + h * 0.012f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.level.toString().padStart(2, '0'), levelX, top + h * 0.052f, h * 0.024f, accentHighlight, Paint.Align.LEFT, true, tabular = true)
+        canvas.drawLine(width * 0.50f, top + h * 0.012f, width * 0.50f, top + h * 0.062f, headerDividerPaint)
+        val clearedX = width * 0.555f
+        drawText(canvas, "CLEARED", clearedX, top + h * 0.012f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
+        drawText(canvas, engine.squaresCleared.toString().padStart(3, '0'), clearedX, top + h * 0.052f, h * 0.024f, WHITE, Paint.Align.LEFT, true, tabular = true)
+        canvas.drawLine(width * 0.68f, top + h * 0.012f, width * 0.68f, top + h * 0.062f, headerDividerPaint)
 
         val nextCenterX = width * 0.765f
-        drawText(canvas, "NEXT", nextCenterX, top + h * 0.005f, h * 0.011f, MUTED, Paint.Align.CENTER, true)
-        val previewSize = h * 0.022f
+        drawText(canvas, "NEXT", nextCenterX, top + h * 0.010f, h * 0.011f, MUTED, Paint.Align.CENTER, true)
+        val previewSize = h * 0.021f
         val previewGap = previewSize * 0.13f
         val previewLeft = nextCenterX - previewSize - previewGap * 0.5f
         val previewTop = top + h * 0.014f
@@ -479,8 +548,9 @@ internal class LuminesView(context: Context) : View(context) {
         drawSmallCell(canvas, previewLeft, previewTop + previewSize + previewGap, previewSize, engine.previewColors[2])
         drawSmallCell(canvas, previewLeft + previewSize + previewGap, previewTop + previewSize + previewGap, previewSize, engine.previewColors[3])
 
-        drawSettingsIcon(canvas, headerSettingsHit.centerX(), headerSettingsHit.centerY(), h * 0.022f, now)
-        drawPauseIcon(canvas, headerPauseHit.centerX(), headerPauseHit.centerY(), h * 0.022f, now)
+        val iconRadius = max(h * 0.022f, 15f * resources.displayMetrics.density)
+        drawSettingsIcon(canvas, headerSettingsHit.centerX(), headerSettingsHit.centerY(), iconRadius, now)
+        drawPauseIcon(canvas, headerPauseHit.centerX(), headerPauseHit.centerY(), iconRadius, now)
     }
 
     private fun drawSettingsIcon(canvas: Canvas, cx: Float, cy: Float, radius: Float, now: Long) {
@@ -513,22 +583,21 @@ internal class LuminesView(context: Context) : View(context) {
     ) {
         val size = radius * 3.25f
         val pressScale = if (pressed) 0.94f else 1f
-        val breathing = if (reduceMotion) 0f else 0.5f + 0.5f * sin(now * 0.003).toFloat()
         canvas.save()
         canvas.scale(pressScale, pressScale, cx, cy)
         rect.set(cx - size * 0.5f, cy - size * 0.5f, cx + size * 0.5f, cy + size * 0.5f)
-        iconButtonFillPaint.color = withAlpha(LuminesVisualTheme.PANEL, 0.88f)
-        canvas.drawRoundRect(rect, size * 0.18f, size * 0.18f, iconButtonFillPaint)
+        iconButtonFillPaint.color = withAlpha(LuminesVisualTheme.PANEL, 0.92f)
+        canvas.drawCircle(cx, cy, size * 0.5f, iconButtonFillPaint)
 
         iconButtonBorderPaint.shader = null
-        iconButtonBorderPaint.color = withAlpha(accentColor, 0.10f)
-        iconButtonBorderPaint.strokeWidth = max(2f, size * 0.12f)
-        canvas.drawRoundRect(rect, size * 0.18f, size * 0.18f, iconButtonBorderPaint)
+        iconButtonBorderPaint.color = withAlpha(accentColor, 0.09f)
+        iconButtonBorderPaint.strokeWidth = max(1.5f, size * 0.10f)
+        canvas.drawCircle(cx, cy, size * 0.5f, iconButtonBorderPaint)
 
         iconButtonBorderPaint.shader = borderShader
-        iconButtonBorderPaint.alpha = if (pressed) 255 else (190 + breathing * 42f).toInt()
-        iconButtonBorderPaint.strokeWidth = max(1.2f, size * 0.045f)
-        canvas.drawRoundRect(rect, size * 0.18f, size * 0.18f, iconButtonBorderPaint)
+        iconButtonBorderPaint.alpha = if (pressed) 238 else 178
+        iconButtonBorderPaint.strokeWidth = max(1.2f, size * 0.035f)
+        canvas.drawCircle(cx, cy, size * 0.5f, iconButtonBorderPaint)
         iconButtonBorderPaint.shader = null
         iconButtonBorderPaint.alpha = 255
 
@@ -561,11 +630,11 @@ internal class LuminesView(context: Context) : View(context) {
     private fun drawBoard(canvas: Canvas, now: Long) {
         val boardRadius = cellSize * LuminesVisualTheme.BOARD_CORNER_RATIO
         rect.set(boardLeft, boardTop, boardRight, boardBottom)
-        boardGlowPaint.color = withAlpha(accentColor, LuminesVisualTheme.BOARD_GLOW_ORANGE_ALPHA)
-        boardGlowPaint.strokeWidth = max(2f, cellSize * LuminesVisualTheme.BOARD_GLOW_ORANGE_WIDTH_RATIO)
+        boardGlowPaint.color = withAlpha(accentColor, LuminesVisualTheme.BOARD_GLOW_PRIMARY_ALPHA)
+        boardGlowPaint.strokeWidth = max(2f, cellSize * LuminesVisualTheme.BOARD_GLOW_PRIMARY_WIDTH_RATIO)
         canvas.drawRoundRect(rect, boardRadius, boardRadius, boardGlowPaint)
-        boardGlowPaint.color = withAlpha(secondaryColor, LuminesVisualTheme.BOARD_GLOW_WHITE_ALPHA)
-        boardGlowPaint.strokeWidth = max(1.3f, cellSize * LuminesVisualTheme.BOARD_GLOW_WHITE_WIDTH_RATIO)
+        boardGlowPaint.color = withAlpha(secondaryColor, LuminesVisualTheme.BOARD_GLOW_SECONDARY_ALPHA)
+        boardGlowPaint.strokeWidth = max(1.3f, cellSize * LuminesVisualTheme.BOARD_GLOW_SECONDARY_WIDTH_RATIO)
         canvas.drawRoundRect(rect, boardRadius, boardRadius, boardGlowPaint)
 
         boardFillPaint.color = BOARD
@@ -596,6 +665,7 @@ internal class LuminesView(context: Context) : View(context) {
             }
         }
 
+        drawClearingTiles(canvas, now)
         drawLandingGuide(canvas, gap)
         drawFallingPiece(canvas, now, gap)
         drawMarkedSquares(canvas)
@@ -617,11 +687,11 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawCell(canvas: Canvas, left: Float, top: Float, size: Float, colorIndex: Int, opacity: Float = 1f) {
         if (colorIndex == GameEngine.EMPTY) return
-        val bitmap = if (colorIndex == GameEngine.CYAN) firstTileBitmap else secondTileBitmap
+        val bitmap = crystalTileBitmap
         if (bitmap == null || bitmap.isRecycled) return
-        val bleed = size * LuminesVisualTheme.TILE_BLEED_RATIO
-        rect.set(left - bleed, top - bleed, left + size + bleed, top + size + bleed)
+        rect.set(left, top, left + size, top + size)
         tileBitmapPaint.alpha = (opacity.coerceIn(0f, 1f) * 255f).toInt()
+        tileBitmapPaint.colorFilter = if (colorIndex == GameEngine.CYAN) firstTileColorFilter else secondTileColorFilter
         canvas.drawBitmap(bitmap, null, rect, tileBitmapPaint)
         tileBitmapPaint.alpha = 255
     }
@@ -742,34 +812,41 @@ internal class LuminesView(context: Context) : View(context) {
         val scanX = boardLeft + progress * cellSize
         val beatPhase = (engine.sweepProgress * 0.5f) % 1f
         val pulse = if (reduceMotion) 0.45f else 0.5f + 0.5f * kotlin.math.cos(beatPhase * Math.PI * 2.0).toFloat()
-        fill.color = withAlpha(accentColor, 0.022f + pulse * 0.018f)
-        canvas.drawRect(scanX - cellSize * 1.12f, boardTop, scanX - cellSize * 0.26f, boardBottom, fill)
-        fill.color = withAlpha(accentColor, 0.06f + pulse * 0.025f)
-        canvas.drawRect(scanX - cellSize * 0.27f, boardTop, scanX - cellSize * 0.10f, boardBottom, fill)
-        fill.color = withAlpha(accentColor, 0.11f + pulse * 0.06f)
-        canvas.drawRect(scanX - cellSize * 0.11f, boardTop, scanX + cellSize * 0.11f, boardBottom, fill)
-        fill.color = withAlpha(accentColor, 0.26f + pulse * 0.10f)
-        canvas.drawRect(scanX - cellSize * 0.045f, boardTop, scanX + cellSize * 0.045f, boardBottom, fill)
-        fill.color = withAlpha(WHITE, 0.90f)
+        val beamColor = activePalette.sweepAccent
+        fill.color = withAlpha(beamColor, 0.035f + pulse * 0.025f)
+        canvas.drawRect(scanX - cellSize * 0.32f, boardTop, scanX + cellSize * 0.18f, boardBottom, fill)
+        fill.color = withAlpha(beamColor, 0.16f + pulse * 0.06f)
+        canvas.drawRect(scanX - cellSize * 0.065f, boardTop, scanX + cellSize * 0.065f, boardBottom, fill)
+        fill.color = withAlpha(WHITE, 0.88f)
         canvas.drawRect(scanX - max(1.2f, cellSize * 0.012f), boardTop, scanX + max(1.2f, cellSize * 0.012f), boardBottom, fill)
-        fill.color = withAlpha(accentColor, 0.10f + pulse * 0.04f)
-        canvas.drawCircle(scanX, boardTop, cellSize * 0.24f, fill)
-        canvas.drawCircle(scanX, boardBottom, cellSize * 0.24f, fill)
-        fill.color = withAlpha(accentColor, 0.88f)
-        canvas.drawCircle(scanX, boardTop, cellSize * 0.10f, fill)
-        canvas.drawCircle(scanX, boardBottom, cellSize * 0.10f, fill)
-        fill.color = withAlpha(WHITE, 0.96f)
-        canvas.drawCircle(scanX, boardTop, cellSize * 0.045f, fill)
-        canvas.drawCircle(scanX, boardBottom, cellSize * 0.045f, fill)
     }
 
     private fun drawClearFlash(canvas: Canvas, now: Long) {
         if (clearFlashAt == 0L || reduceMotion) return
         val elapsed = now - clearFlashAt
-        if (elapsed !in 0L..240L) return
-        val opacity = (1f - elapsed / 240f) * 0.17f
+        if (elapsed !in 0L..135L) return
+        val opacity = (1f - elapsed / 135f) * 0.045f
         fill.color = withAlpha(WHITE, opacity)
         canvas.drawRect(boardLeft, boardTop, boardRight, boardBottom, fill)
+    }
+
+    private fun drawClearingTiles(canvas: Canvas, now: Long) {
+        for (index in clearingTiles.lastIndex downTo 0) {
+            val tile = clearingTiles[index]
+            val progress = ((now - tile.startedAt).toFloat() / tile.duration).coerceIn(0f, 1f)
+            if (progress >= 1f) {
+                clearingTiles.removeAt(index)
+                continue
+            }
+            val size = cellSize * LuminesVisualTheme.TILE_FILL_RATIO * (1f - progress * 0.22f)
+            val inset = (cellSize - size) * 0.5f
+            val left = boardLeft + tile.x * cellSize + inset
+            val top = boardTop + tile.y * cellSize + inset
+            drawCell(canvas, left, top, size, tile.color, 1f - progress)
+            fill.color = withAlpha(WHITE, (1f - progress) * 0.20f)
+            rect.set(left, top, left + size, top + size)
+            canvas.drawRoundRect(rect, size * LuminesVisualTheme.TILE_CORNER_RATIO, size * LuminesVisualTheme.TILE_CORNER_RATIO, fill)
+        }
     }
 
     private fun drawSweepMeter(canvas: Canvas) {
@@ -779,7 +856,7 @@ internal class LuminesView(context: Context) : View(context) {
         fill.color = LuminesVisualTheme.SWEEP_TRACK
         rect.set(boardLeft, meterY, boardRight, meterY + meterHeight)
         canvas.drawRoundRect(rect, meterHeight, meterHeight, fill)
-        fill.color = secondaryColor
+        fill.color = activePalette.sweepAccent
         rect.set(boardLeft, meterY, boardLeft + cellSize * progress, meterY + meterHeight)
         canvas.drawRoundRect(rect, meterHeight, meterHeight, fill)
         fill.color = withAlpha(WHITE, 0.72f)
@@ -817,10 +894,10 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun drawFooter(canvas: Canvas) {
-        val statusY = height * 0.972f
-        val combo = if (engine.comboStreak > 0) "    •    COMBO ×" + engine.comboStreak else ""
-        val status = "LEVEL " + engine.level + "    •    SQUARES " + engine.squaresClearedInLevel + "/" + engine.squaresRequiredForNextLevel + "    •    " + engine.bpm + " BPM" + combo
-        val fontSize = height * 0.014f
+        val statusY = height - safeInsetBottom - height * 0.024f
+        val status = "TO NEXT LEVEL " + engine.squaresClearedInLevel + "/" + engine.squaresRequiredForNextLevel +
+            "    ·    SWEEP " + (engine.completedSweeps + 1) + "    ·    " + engine.bpm + " BPM    ·    STREAK ×" + engine.comboStreak
+        val fontSize = max(height * 0.015f, spSize(9f))
         textPaint.textSize = fontSize
         textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)
         val textWidth = textPaint.measureText(status)
@@ -843,9 +920,16 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun drawMark(canvas: Canvas, left: Float, top: Float, size: Float) {
+        val emblem = crystalEmblemBitmap
+        if (emblem != null && !emblem.isRecycled) {
+            rect.set(left, top, left + size, top + size)
+            emblemPaint.alpha = 255
+            canvas.drawBitmap(emblem, null, rect, emblemPaint)
+            return
+        }
         val gap = size * 0.04f
         val tile = (size - gap) * 0.5f
-        val colors = intArrayOf(LuminesVisualTheme.ORANGE, LuminesVisualTheme.TILE_WHITE, LuminesVisualTheme.TILE_WHITE, LuminesVisualTheme.ORANGE)
+        val colors = intArrayOf(LuminesVisualTheme.CYAN, LuminesVisualTheme.PINK, LuminesVisualTheme.PINK, LuminesVisualTheme.CYAN)
         for (index in colors.indices) {
             val x = left + (index % 2) * (tile + gap)
             val y = top + (index / 2) * (tile + gap)
@@ -891,14 +975,31 @@ internal class LuminesView(context: Context) : View(context) {
 
     private fun drawGameOverOverlay(canvas: Canvas, now: Long) {
         drawOverlayScrim(canvas)
-        val card = centerCard(width * 0.50f, height * 0.70f)
-        drawPanel(canvas, card, now)
-        val logoSize = height * 0.075f
-        drawMark(canvas, width * 0.5f - logoSize * 0.5f, card.top + card.height() * 0.10f, logoSize)
-        drawText(canvas, "GAME OVER", width * 0.5f, card.top + card.height() * 0.39f, height * 0.044f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "SCORE  " + engine.score.toString().padStart(6, '0'), width * 0.5f, card.top + card.height() * 0.51f, height * 0.021f, accentColor, Paint.Align.CENTER, true)
-        drawText(canvas, "BEST  " + engine.best.toString().padStart(6, '0') + "    ·    " + engine.squaresCleared + " SQUARES CLEARED", width * 0.5f, card.top + card.height() * 0.60f, height * 0.015f, MUTED, Paint.Align.CENTER, true)
-        drawButton(canvas, startHit, width * 0.5f, card.top + card.height() * 0.79f, card.width() * 0.55f, height * 0.095f, "PLAY AGAIN", accentColor, true, now)
+        val card = centerCard(width * 0.48f, height * 0.76f)
+        val reveal = ((now - runCompleteAt).toFloat() / 220f).coerceIn(0f, 1f)
+        val eased = 1f - (1f - reveal) * (1f - reveal) * (1f - reveal)
+        val scale = 0.965f + eased * 0.035f
+        val newBest = engine.best > bestAtRunStart
+        canvas.save()
+        canvas.scale(scale, scale, card.centerX(), card.centerY())
+        drawPanel(canvas, card, now, if (newBest) GOLD else accentHighlight)
+        val centerX = card.centerX()
+        val logoSize = height * 0.080f
+        drawMark(canvas, centerX - logoSize * 0.5f, card.top + card.height() * 0.065f, logoSize)
+        drawText(canvas, "RUN COMPLETE", centerX, card.top + card.height() * 0.275f, height * 0.036f, withAlpha(WHITE, eased), Paint.Align.CENTER, true)
+        drawText(canvas, "SCORE", centerX, card.top + card.height() * 0.385f, height * 0.013f, withAlpha(MUTED, eased), Paint.Align.CENTER, true)
+        drawText(canvas, engine.score.toString().padStart(6, '0'), centerX, card.top + card.height() * 0.485f, height * 0.052f, withAlpha(WHITE, eased), Paint.Align.CENTER, true, tabular = true)
+        val achievement = if (newBest) {
+            "NEW PERSONAL BEST"
+        } else {
+            "BEST  " + engine.best.toString().padStart(6, '0')
+        }
+        drawText(canvas, achievement, centerX, card.top + card.height() * 0.575f, height * 0.017f, withAlpha(if (newBest) GOLD else accentColor, eased), Paint.Align.CENTER, true, tabular = true)
+        val stats = "LEVEL " + engine.level + "    ·    " + engine.squaresCleared + " SQUARES    ·    STREAK ×" + engine.comboStreak
+        drawText(canvas, stats, centerX, card.top + card.height() * 0.655f, height * 0.014f, withAlpha(MUTED, eased), Paint.Align.CENTER, true, tabular = true)
+        drawButton(canvas, playAgainHit, centerX, card.top + card.height() * 0.785f, card.width() * 0.62f, height * 0.084f, "PLAY AGAIN", activePalette.buttonAccent, true, now)
+        drawButton(canvas, backToStartHit, centerX, card.top + card.height() * 0.900f, card.width() * 0.62f, height * 0.056f, "BACK TO START", PANEL_LIGHT, false, now)
+        canvas.restore()
     }
 
     private fun drawSettingsOverlay(canvas: Canvas, now: Long) {
@@ -998,10 +1099,10 @@ internal class LuminesView(context: Context) : View(context) {
         RectF((width - cardWidth) * 0.5f, (height - cardHeight) * 0.5f, (width + cardWidth) * 0.5f, (height + cardHeight) * 0.5f)
 
     private fun drawPanel(canvas: Canvas, panel: RectF, now: Long, borderColor: Int = LuminesVisualTheme.PANEL_BORDER) {
-        fill.color = PANEL
+        fill.color = withAlpha(PANEL, 0.94f)
         canvas.drawRoundRect(panel, height * 0.018f, height * 0.018f, fill)
         stroke.color = borderColor
-        stroke.strokeWidth = max(1f, height * 0.0012f)
+        stroke.strokeWidth = max(1f, height * 0.0015f)
         canvas.drawRoundRect(panel, height * 0.018f, height * 0.018f, stroke)
     }
 
@@ -1019,23 +1120,116 @@ internal class LuminesView(context: Context) : View(context) {
         pulseOverride: Float? = null,
     ) {
         hit.set(cx - buttonWidth * 0.5f, cy - buttonHeight * 0.5f, cx + buttonWidth * 0.5f, cy + buttonHeight * 0.5f)
-        val pulse = if (reduceMotion) 0f else pulseOverride ?: (0.5f + 0.5f * sin(now * 0.002).toFloat())
-        val scale = 1f + if (primary) pulse * 0.004f else 0f
+        val pulse = pulseOverride ?: 0f
+        val scale = buttonScaleFor(buttonIdFor(hit), now) * (1f + if (primary) pulse * 0.002f else 0f)
         canvas.save()
         canvas.scale(scale, scale, cx, cy)
-        if (primary && pulseOverride != null) {
+        if (primary && (label == "PLAY" || label == "PLAY AGAIN")) {
             rect.set(hit.left - height * 0.009f, hit.top - height * 0.009f, hit.right + height * 0.009f, hit.bottom + height * 0.009f)
-            fill.color = withAlpha(accent, 0.025f + pulse * 0.055f)
+            fill.color = withAlpha(accent, 0.050f)
             canvas.drawRoundRect(rect, buttonHeight * 0.16f, buttonHeight * 0.16f, fill)
         }
         rect.set(hit)
-        fill.color = if (primary) accent else PANEL_LIGHT
+        val shader = when (label) {
+            "PLAY" -> titleButtonShader
+            "PLAY AGAIN" -> resultsButtonShader
+            else -> null
+        }
+        fill.shader = shader
+        fill.color = if (shader != null) WHITE else if (primary) accent else PANEL_LIGHT
         canvas.drawRoundRect(rect, buttonHeight * 0.14f, buttonHeight * 0.14f, fill)
-        stroke.color = if (primary) withAlpha(WHITE, 0.12f + pulse * 0.10f) else LuminesVisualTheme.PANEL_BORDER
+        fill.shader = null
+        stroke.color = if (primary) withAlpha(WHITE, 0.30f) else LuminesVisualTheme.PANEL_BORDER
         stroke.strokeWidth = max(0.8f, height * 0.001f)
         canvas.drawRoundRect(rect, buttonHeight * 0.14f, buttonHeight * 0.14f, stroke)
-        drawText(canvas, label, cx, cy + height * 0.006f, height * 0.019f, if (primary) LuminesVisualTheme.PRIMARY_BUTTON_TEXT else WHITE, Paint.Align.CENTER, true)
+        if (primary) {
+            stroke.color = withAlpha(WHITE, 0.34f)
+            stroke.strokeWidth = max(1f, buttonHeight * 0.018f)
+            val inset = buttonHeight * 0.12f
+            canvas.drawLine(hit.left + inset, hit.top + buttonHeight * 0.085f, hit.right - inset, hit.top + buttonHeight * 0.085f, stroke)
+        }
+        drawText(canvas, label, cx, cy + height * 0.006f, height * if (label == "BACK TO START") 0.014f else 0.019f, if (primary) LuminesVisualTheme.PRIMARY_BUTTON_TEXT else WHITE, Paint.Align.CENTER, true)
         canvas.restore()
+    }
+
+    private fun buttonIdFor(hit: RectF): Int = when {
+        hit === startHit -> 1
+        hit === titleSettingsHit -> 2
+        hit === playAgainHit -> 3
+        hit === backToStartHit -> 4
+        hit === headerSettingsHit -> 5
+        hit === headerPauseHit -> 6
+        hit === resumeHit -> 7
+        hit === pauseSettingsHit -> 8
+        hit === restartHit -> 9
+        hit === settingsDoneHit -> 10
+        hit === settingsTutorialHit -> 11
+        hit === restartConfirmCancelHit -> 12
+        hit === restartConfirmHit -> 13
+        hit === tutorialBackHit -> 14
+        else -> 0
+    }
+
+    private fun buttonIdAt(x: Float, y: Float): Int {
+        if (settingsOpen) {
+            return when {
+                tutorialOpen && tutorialBackHit.contains(x, y) -> 14
+                !tutorialOpen && settingsDoneHit.contains(x, y) -> 10
+                !tutorialOpen && settingsTutorialHit.contains(x, y) -> 11
+                else -> 0
+            }
+        }
+        val titleScreen = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver
+        if (titleScreen) {
+            return when {
+                startHit.contains(x, y) -> 1
+                titleSettingsHit.contains(x, y) -> 2
+                else -> 0
+            }
+        }
+        if (engine.mode == GameEngine.Mode.GAME_OVER) {
+            return when {
+                playAgainHit.contains(x, y) -> 3
+                backToStartHit.contains(x, y) -> 4
+                else -> 0
+            }
+        }
+        if (engine.mode == GameEngine.Mode.PAUSED) {
+            return when {
+                resumeHit.contains(x, y) -> 7
+                pauseSettingsHit.contains(x, y) -> 8
+                restartHit.contains(x, y) -> 9
+                else -> 0
+            }
+        }
+        return when {
+            headerSettingsHit.contains(x, y) -> 5
+            headerPauseHit.contains(x, y) -> 6
+            else -> 0
+        }
+    }
+
+    private fun buttonScaleFor(id: Int, now: Long): Float =
+        if (id != 0 && id == pressedButtonId) currentButtonScale(now) else 1f
+
+    private fun currentButtonScale(now: Long): Float {
+        if (!buttonScaleAnimating) return buttonScaleTo
+        val progress = ((now - buttonScaleStartedAt).toFloat() / 120f).coerceIn(0f, 1f)
+        val eased = 1f - (1f - progress) * (1f - progress) * (1f - progress)
+        val scale = buttonScaleFrom + (buttonScaleTo - buttonScaleFrom) * eased
+        if (progress >= 1f) buttonScaleAnimating = false
+        return scale
+    }
+
+    private fun animateButtonScale(id: Int, target: Float, now: Long) {
+        if (id == 0) return
+        val current = buttonScaleFor(id, now)
+        pressedButtonId = id
+        buttonScaleFrom = current
+        buttonScaleTo = target
+        buttonScaleStartedAt = now
+        buttonScaleAnimating = true
+        invalidate()
     }
 
     private fun drawToggle(canvas: Canvas, hit: RectF, cx: Float, cy: Float, on: Boolean, accent: Int) {
@@ -1073,12 +1267,12 @@ internal class LuminesView(context: Context) : View(context) {
         bold: Boolean,
         tabular: Boolean = false,
     ) {
-        textPaint.textSize = size
+        textPaint.textSize = max(size, spSize(9f))
         textPaint.color = color
         textPaint.textAlign = align
         textPaint.typeface = Typeface.create(if (tabular) "sans-serif-monospace" else "sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
         textPaint.clearShadowLayer()
-        if (color == GOLD || color == WHITE) textPaint.setShadowLayer(size * 0.18f, 0f, 0f, withAlpha(color, 0.32f))
+        if (color == GOLD || color == WHITE) textPaint.setShadowLayer(textPaint.textSize * 0.08f, 0f, 0f, withAlpha(color, 0.30f))
         canvas.drawText(value, x, y, textPaint)
         textPaint.clearShadowLayer()
     }
@@ -1086,18 +1280,23 @@ internal class LuminesView(context: Context) : View(context) {
     private fun withAlpha(color: Int, alpha: Float): Int =
         (color and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255f).toInt() shl 24)
 
+    private fun spSize(value: Float): Float =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, value, resources.displayMetrics)
+
     private fun updateFrameEffects(now: Long) {
         if (lastVisualFrameAt == 0L) lastVisualFrameAt = now
         val dt = ((now - lastVisualFrameAt).coerceIn(0L, 50L) / 1000f).coerceAtLeast(0.001f)
         // Piece interpolation has its own clock; this timestamp also bounds particle motion.
-        if (particles.isNotEmpty()) {
-            for (particle in particles) {
-                particle.x += particle.vx * dt
-                particle.y += particle.vy * dt
-                particle.vy += cellSize * dt * 0.75f
-                particle.age += dt
+        for (index in particles.lastIndex downTo 0) {
+            val particle = particles[index]
+            particle.x += particle.vx * dt
+            particle.y += particle.vy * dt
+            particle.vy += cellSize * dt * 0.75f
+            particle.age += dt
+            if (particle.age >= particle.lifetime) {
+                particles.removeAt(index)
+                particlePool.add(particle)
             }
-            particles.removeAll { it.age >= it.lifetime }
         }
         if (shake > 0f) shake = max(0f, shake - dt * 2.8f)
         shakeClock += dt
@@ -1107,19 +1306,20 @@ internal class LuminesView(context: Context) : View(context) {
     private fun spawnBurst(x: Float, y: Float, color: Int, count: Int, impulse: Float = 1f) {
         if (reduceMotion) return
         repeat(count) {
-            if (particles.size >= 84) particles.removeAt(0)
+            if (particles.size >= MAX_PARTICLES) return@repeat
             val angle = random.nextFloat() * (Math.PI * 2.0).toFloat()
             val speed = cellSize * (0.7f + random.nextFloat() * 2.2f) * impulse
-            particles += Particle(
-                x, y,
-                kotlin.math.cos(angle) * speed,
-                kotlin.math.sin(angle).toFloat() * speed - cellSize * 0.18f,
-                color,
-                cellSize * (0.035f + random.nextFloat() * 0.075f),
-                0f,
-                0.38f + random.nextFloat() * 0.34f,
-                random.nextBoolean(),
-            )
+            val particle = if (particlePool.isEmpty()) Particle() else particlePool.removeAt(particlePool.lastIndex)
+            particle.x = x
+            particle.y = y
+            particle.vx = kotlin.math.cos(angle) * speed
+            particle.vy = kotlin.math.sin(angle).toFloat() * speed - cellSize * 0.18f
+            particle.color = color
+            particle.size = cellSize * (0.035f + random.nextFloat() * 0.075f)
+            particle.age = 0f
+            particle.lifetime = 0.30f + random.nextFloat() * 0.22f
+            particle.diamond = random.nextBoolean()
+            particles += particle
         }
     }
 
@@ -1140,17 +1340,20 @@ internal class LuminesView(context: Context) : View(context) {
                 if (event.value == 0) audio.play(GameAudio.Cue.LAND)
                 val centerX = boardLeft + (event.x + 1f) * cellSize
                 val centerY = boardTop + (event.y + 1f) * cellSize
-                spawnBurst(centerX, centerY, if (event.colors.firstOrNull() == GameEngine.PINK) secondaryColor else accentColor, if (event.value == 1) 8 else 3, if (event.value == 1) 1.35f else 0.62f)
+                spawnBurst(centerX, centerY, if (event.colors.firstOrNull() == GameEngine.PINK) secondaryColor else activePalette.particleAccent, if (event.value == 1) 8 else 3, if (event.value == 1) 1.35f else 0.62f)
                 if (event.value == 0) shake = min(1f, shake + 0.025f)
                 invalidate()
             }
             GameEngine.EventType.CLEARED -> {
                 audio.play(GameAudio.Cue.CLEAR)
                 calculateBoardGeometry()
+                val duration = (190L + event.value * 12L).coerceAtMost(280L)
                 for (cell in event.cells) {
                     val cx = boardLeft + (cell.x + 0.5f) * cellSize
                     val cy = boardTop + (cell.y + 0.5f) * cellSize
-                    spawnBurst(cx, cy, if (cell.color == GameEngine.PINK) secondaryColor else accentColor, 5)
+                    if (clearingTiles.size >= MAX_CLEAR_TILES) clearingTiles.removeAt(0)
+                    clearingTiles += ClearingTile(cell.x, cell.y, cell.color, now, duration)
+                    spawnBurst(cx, cy, if (cell.color == GameEngine.PINK) secondaryColor else activePalette.particleAccent, if (event.value > 1) 2 else 1, if (event.value > 1) 1.12f else 0.82f)
                 }
                 if (!reduceMotion && now - clearFlashAt >= 350L) clearFlashAt = now
                 scorePopAt = now
@@ -1171,10 +1374,14 @@ internal class LuminesView(context: Context) : View(context) {
             }
             GameEngine.EventType.GAME_OVER -> {
                 audio.play(GameAudio.Cue.GAME_OVER)
-                toastText = "KEEP THE RHYTHM"
-                toastStartedAt = now
-                comboToastUntil = now + 1_000L
-                shake = min(1f, shake + 0.08f)
+                runCompleteAt = now
+                showTitleFromGameOver = false
+                particles.clear()
+                particlePool.clear()
+                clearingTiles.clear()
+                clearFlashAt = 0L
+                toastText = ""
+                shake = 0f
                 invalidate()
             }
         }
@@ -1187,12 +1394,15 @@ internal class LuminesView(context: Context) : View(context) {
                 multiTouch = false
                 downX = event.x
                 downY = event.y
+                val downAt = SystemClock.uptimeMillis()
+                pressedButtonId = buttonIdAt(event.x, event.y)
+                animateButtonScale(pressedButtonId, 0.965f, downAt)
                 pressedHeaderControl = when {
                     !settingsOpen && headerSettingsHit.contains(event.x, event.y) -> 1
                     !settingsOpen && headerPauseHit.contains(event.x, event.y) -> 2
                     else -> 0
                 }
-                downAtMillis = SystemClock.uptimeMillis()
+                downAtMillis = downAt
                 maxTravel = 0f
                 gestureAxis = GestureAxis.UNDECIDED
                 verticalActionTaken = false
@@ -1239,6 +1449,7 @@ internal class LuminesView(context: Context) : View(context) {
             MotionEvent.ACTION_POINTER_UP -> return true
             MotionEvent.ACTION_UP -> {
                 val now = SystemClock.uptimeMillis()
+                animateButtonScale(pressedButtonId, 1f, now)
                 if (settingsOpen) {
                     val wasSlider = sliderDragging
                     if (wasSlider) setVolumeFromX(event.x, draggingMusicVolume)
@@ -1275,7 +1486,8 @@ internal class LuminesView(context: Context) : View(context) {
                     return true
                 }
 
-                if (engine.mode == GameEngine.Mode.INTRO) {
+                val titleScreen = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver
+                if (titleScreen) {
                     if (tap && titleSettingsHit.contains(event.x, event.y)) openSettings(now)
                     else if (tap && startHit.contains(event.x, event.y)) perform(GameAction.START, now)
                 } else if (tap && headerSettingsHit.contains(event.x, event.y)) {
@@ -1286,7 +1498,16 @@ internal class LuminesView(context: Context) : View(context) {
                 } else {
                     when (engine.mode) {
                         GameEngine.Mode.INTRO -> Unit
-                        GameEngine.Mode.GAME_OVER -> if (!wasMultiTouch) perform(GameAction.START, now)
+                        GameEngine.Mode.GAME_OVER -> if (!wasMultiTouch) {
+                            when {
+                                tap && playAgainHit.contains(event.x, event.y) -> perform(GameAction.START, now)
+                                tap && backToStartHit.contains(event.x, event.y) -> {
+                                    showTitleFromGameOver = true
+                                    audio.play(GameAudio.Cue.UI)
+                                }
+                                else -> perform(GameAction.START, now)
+                            }
+                        }
                         GameEngine.Mode.PAUSED -> if (!wasMultiTouch) handlePauseTap(event.x, event.y, now, tap)
                         GameEngine.Mode.PLAYING -> {
                             if (wasMultiTouch) {
@@ -1304,6 +1525,7 @@ internal class LuminesView(context: Context) : View(context) {
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                animateButtonScale(pressedButtonId, 1f, SystemClock.uptimeMillis())
                 pointerDown = false
                 multiTouch = false
                 activeGesture = false
@@ -1473,7 +1695,7 @@ internal class LuminesView(context: Context) : View(context) {
     }
 
     private fun isPlayGestureZone(x: Float, y: Float): Boolean =
-        x in 0f..width.toFloat() && y >= height * 0.105f && y <= height * 0.995f
+        x >= safeInsetLeft && x <= width - safeInsetRight && y >= boardTop && y <= height - safeInsetBottom
 
     private fun perform(action: GameAction, nowMillis: Long = SystemClock.uptimeMillis()) {
         when (action) {
@@ -1490,7 +1712,12 @@ internal class LuminesView(context: Context) : View(context) {
                 tutorialOpen = false
                 restartConfirmOpen = false
                 resumeAfterSettings = false
+                showTitleFromGameOver = false
+                bestAtRunStart = engine.best
+                runCompleteAt = 0L
                 particles.clear()
+                particlePool.clear()
+                clearingTiles.clear()
                 toastText = ""
                 toastStartedAt = 0L
                 clearFlashAt = 0L
@@ -1523,13 +1750,17 @@ internal class LuminesView(context: Context) : View(context) {
             perform(GameAction.RESUME, SystemClock.uptimeMillis())
             invalidate()
         }
-        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
+        val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || showTitleFromGameOver || engine.mode == GameEngine.Mode.PLAYING
         music.setPlaying(screenAllowsMusic)
     }
 
     override fun onDetachedFromWindow() {
         audio.release()
         music.release()
+        menuBackgroundBitmap?.recycle()
+        gameplayBackgroundBitmap?.recycle()
+        crystalTileBitmap?.recycle()
+        crystalEmblemBitmap?.recycle()
         super.onDetachedFromWindow()
     }
 }
