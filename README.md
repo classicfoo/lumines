@@ -1,6 +1,6 @@
 # Lumines
 
-A small, native Kotlin puzzle game for Android, inspired by the reference project. It keeps the falling 2×2 color blocks, matching squares, and left-to-right scan line in a focused landscape-only game. It has no music, accounts, network access, or keyboard controls. Original short sound effects are optional and can be tuned in Settings.
+A small, native Kotlin puzzle game for Android, inspired by the reference project. It keeps the falling 2×2 color blocks, matching squares, and left-to-right scan line in a focused landscape-only game. It has no accounts, network access, or keyboard controls. Background music and original short sound effects can be toggled and tuned independently in Settings.
 
 ## Play
 

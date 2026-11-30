@@ -168,7 +168,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     init {
         isFocusable = true
         setLayerType(LAYER_TYPE_HARDWARE, null)
-        music.setBpm(engine.bpm)
         music.setPlaying(true)
     }
 
@@ -187,13 +186,12 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         updateFrameEffects(now)
         calculateBoardGeometry()
         calculateHeaderHitTargets()
-        val audioBeatPhase = music.beatPhase()
-        val beatPhase = audioBeatPhase ?: ((engine.sweepProgress * 0.5f) % 1f)
+        val beatPhase = (engine.sweepProgress * 0.5f) % 1f
         background.updateGameState(
             nowMillis = now,
             currentBeatPhase = beatPhase,
             currentBpm = engine.bpm,
-            playing = engine.mode == GameEngine.Mode.PLAYING || (engine.mode == GameEngine.Mode.INTRO && audioBeatPhase != null),
+            playing = engine.mode == GameEngine.Mode.PLAYING,
             paused = engine.mode == GameEngine.Mode.PAUSED || lifecyclePausedMusic,
             motionReduced = reduceMotion,
         )
@@ -242,7 +240,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
             comboToastUntil = now + 1_250L
             audio.play(GameAudio.Cue.COMBO)
         }
-        music.setBpm(engine.bpm)
         val screenAllowsMusic = engine.mode == GameEngine.Mode.INTRO || engine.mode == GameEngine.Mode.PLAYING
         music.setPlaying(screenAllowsMusic && !lifecyclePausedMusic)
     }
@@ -397,8 +394,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         canvas.restore()
 
         drawTrackedText(canvas, "LUMINES", width * 0.5f, h * 0.535f, h * 0.072f, h * 0.015f, WHITE)
-        val beat = music.beatPhase()?.let { 0.5f + 0.5f * kotlin.math.cos(it * Math.PI * 2.0).toFloat() }
-            ?: (0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat())
+        val beat = 0.5f + 0.5f * sin(now * (Math.PI * 2.0 * engine.bpm / 60_000.0)).toFloat()
         drawButton(
             canvas, startHit, width * 0.5f, h * 0.695f,
             min(width * 0.24f, h * 0.88f), h * 0.09f,
@@ -420,7 +416,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private fun titleLogoRotation(now: Long): Float {
         if (reduceMotion) return 0f
         val rotationPeriod = (8f * 60_000f / engine.bpm).toLong().coerceAtLeast(1L)
-        val cycle = music.sweepPhase() ?: ((now % rotationPeriod) / rotationPeriod.toFloat())
+        val cycle = (now % rotationPeriod) / rotationPeriod.toFloat()
         fun ease(value: Float): Float {
             val t = value.coerceIn(0f, 1f)
             return t * t * (3f - 2f * t)
@@ -696,7 +692,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         if (newlyMarked > 0) background.onSquaresMarked(newlyMarked, now)
         if (marks.isEmpty()) return
         val gap = cellSize * (1f - LuminesVisualTheme.TILE_FILL_RATIO) * 0.5f
-        val beatPhase = music.beatPhase() ?: ((engine.sweepProgress * 0.5f) % 1f)
+        val beatPhase = (engine.sweepProgress * 0.5f) % 1f
         val pulse = if (reduceMotion) 0.88f else 0.72f + 0.28f * (0.5f + 0.5f * kotlin.math.cos(beatPhase * Math.PI * 2.0).toFloat())
         for (mark in marks) {
             val left = boardLeft + mark.x * cellSize + gap * 0.8f
@@ -746,7 +742,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private fun drawSweepBeam(canvas: Canvas) {
         val progress = engine.sweepProgress.coerceIn(0f, GameEngine.COLUMNS.toFloat())
         val scanX = boardLeft + progress * cellSize
-        val beatPhase = music.beatPhase() ?: ((engine.sweepProgress * 0.5f) % 1f)
+        val beatPhase = (engine.sweepProgress * 0.5f) % 1f
         val pulse = if (reduceMotion) 0.45f else 0.5f + 0.5f * kotlin.math.cos(beatPhase * Math.PI * 2.0).toFloat()
         fill.color = withAlpha(ORANGE, 0.022f + pulse * 0.018f)
         canvas.drawRect(scanX - cellSize * 1.12f, boardTop, scanX - cellSize * 0.26f, boardBottom, fill)
@@ -925,7 +921,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         drawToggle(canvas, musicToggleHit, toggleCenterX, musicY, musicEnabled, ORANGE)
         musicToggleHit.set(card.left + card.width() * 0.10f, musicY - height * 0.05f, card.right - card.width() * 0.10f, musicY + height * 0.05f)
         drawText(canvas, if (musicEnabled) "ON" else "OFF", statusX, musicY + height * 0.006f, height * 0.012f, if (musicEnabled) ORANGE else MUTED, Paint.Align.RIGHT, true)
-        drawText(canvas, "ORIGINAL LOOP  ·  FOLLOWS LEVEL BPM", labelX, card.top + card.height() * 0.315f, height * 0.0125f, MUTED, Paint.Align.LEFT, false)
+        drawText(canvas, "D MINOR FOCUS  ·  SOURCE TEMPO", labelX, card.top + card.height() * 0.315f, height * 0.0125f, MUTED, Paint.Align.LEFT, false)
         val musicVolumeLabelY = card.top + card.height() * 0.375f
         drawText(canvas, "MUSIC VOLUME", labelX, musicVolumeLabelY, height * 0.015f, WHITE, Paint.Align.LEFT, true)
         drawText(canvas, (musicVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, musicVolumeLabelY, height * 0.015f, ORANGE, Paint.Align.RIGHT, true)

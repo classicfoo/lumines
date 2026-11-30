@@ -66,7 +66,7 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
     private var skin: ProceduralBackgroundSkin = RibbonBackgroundSkin()
     private val frame = ProceduralBackgroundFrame()
     private var beatPhase = 0f
-    private var bpm = GameMusic.BASE_BPM
+    private var bpm = GameEngine.START_BPM
     private var isPlaying = false
     private var isPaused = false
     private var reduceMotion = false

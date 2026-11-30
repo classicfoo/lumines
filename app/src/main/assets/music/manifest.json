@@ -1,31 +1,22 @@
 {
-  "asset_id": "lumines_music_loop",
-  "path": "app/src/main/res/raw/lumines_music.wav",
-  "role": "Looping level background music",
-  "format": "WAV PCM 16-bit stereo, 22050 Hz",
-  "composition": {
-    "bars": 16,
-    "beats_per_bar": 4,
-    "base_bpm": 108,
-    "runtime_bpm_range": [108, 156],
-    "runtime_tempo_method": "Android PlaybackParams speed with pitch fixed at 1.0"
-  },
+  "asset_id": "d_minor_focus_background",
+  "path": "app/src/main/res/raw/d_minor_focus.m4a",
+  "role": "Looping background music",
+  "format": "AAC-LC in MP4, stereo, 48000 Hz, 192 kbit/s",
   "loop": {
-    "duration_seconds": 35.555556,
-    "start_fade_ms": 4,
-    "end_fade_ms": 18
+    "duration_seconds": 223.96,
+    "enabled": true,
+    "runtime_tempo": "Original track speed"
   },
   "source": {
-    "kind": "Original procedural synthesis",
-    "creator": "Generated for this project",
-    "source_tool": "tools/generate_music.py (Python standard library)",
-    "third_party_samples": false,
-    "generative_music_model": false,
-    "license": "Royalty-free original integrated game asset; no external royalties or attribution required"
+    "kind": "User-provided music",
+    "title": "D Minor Focus",
+    "original_codec": "Opus",
+    "embedded_metadata_note": "Comment identifies Suno"
   },
   "verification": {
-    "file_header_checked": true,
-    "duration_and_format_checked": true,
-    "device_audio_listen_checked": false
+    "input_container_and_codec_inspected": true,
+    "output_codec_and_duration_checked": true,
+    "device_audio_playback_checked": false
   }
 }

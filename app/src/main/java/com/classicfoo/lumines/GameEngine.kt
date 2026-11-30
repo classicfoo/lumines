@@ -33,7 +33,7 @@ internal class GameEngine(
         const val EMPTY = -1
         const val CYAN = 0
         const val PINK = 1
-        private const val START_BPM = 108
+        const val START_BPM = 108
         private const val MAX_BPM = 156
         private const val BEATS_PER_SWEEP = 8
     }
