@@ -1,5 +1,7 @@
 package com.classicfoo.lumines
 
+import android.graphics.Color
+
 internal data class LuminesTileStyle(
     val color: Int,
     val top: Int,
@@ -52,15 +54,18 @@ internal object LuminesVisualTheme {
         LuminesTileStyle(TILE_WHITE, TILE_WHITE_TOP, TILE_WHITE_HIGHLIGHT, TILE_WHITE_DARK),
     )
 
-    val LEVEL_PALETTES = listOf(
-        STARTING_PALETTE,
-        palette("Cyan and pink", 0xFF18D9E6.toInt(), 0xFFFF55A8.toInt()),
-        palette("Lime and violet", 0xFFB8E84A.toInt(), 0xFF9F79FF.toInt()),
-        palette("Blue and coral", 0xFF4EA9FF.toInt(), 0xFFFF8067.toInt()),
-        palette("Mint and fuchsia", 0xFF37D9AE.toInt(), 0xFFE951B4.toInt()),
-        palette("Gold and periwinkle", 0xFFFFD34F.toInt(), 0xFF7384FF.toInt()),
-        palette("Rose and aqua", 0xFFFF6174.toInt(), 0xFF43D8D0.toInt()),
-    )
+    private const val LEVEL_PALETTE_COUNT = 100
+    val LEVEL_PALETTES = listOf(STARTING_PALETTE) + List(LEVEL_PALETTE_COUNT - 1) { index ->
+        val hue = index * 360f / (LEVEL_PALETTE_COUNT - 1)
+        val oppositeHue = (hue + 180f) % 360f
+        val first = Color.HSVToColor(
+            floatArrayOf(hue, 0.72f + (index % 4) * 0.06f, 0.93f + (index % 3) * 0.025f),
+        )
+        val second = Color.HSVToColor(
+            floatArrayOf(oppositeHue, 0.72f + ((index + 2) % 4) * 0.06f, 0.92f + ((index + 1) % 3) * 0.025f),
+        )
+        palette("Palette ${index + 2}", first, second)
+    }
 
     const val TILE_FILL_RATIO = 0.92f
     const val TILE_CORNER_RATIO = 0.07f
