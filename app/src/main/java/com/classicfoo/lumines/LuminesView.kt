@@ -221,7 +221,9 @@ internal class LuminesView(context: Context) : View(context) {
             }
         }
         if (!settingsOpen && engine.mode != GameEngine.Mode.INTRO) drawToast(canvas, now)
-        postInvalidateDelayed(if (engine.mode == GameEngine.Mode.PLAYING) 16L else 32L)
+        postInvalidateDelayed(
+            if (engine.mode == GameEngine.Mode.PLAYING || engine.mode == GameEngine.Mode.INTRO) 16L else 32L,
+        )
     }
 
     private fun syncMusicAndLevel(now: Long) {
