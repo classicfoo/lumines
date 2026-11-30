@@ -33,8 +33,6 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         private const val PANEL_LIGHT = LuminesVisualTheme.PANEL_LIGHT
         private const val BOARD = LuminesVisualTheme.BOARD
         private const val GRID = LuminesVisualTheme.GRID
-        private const val ORANGE = LuminesVisualTheme.ORANGE
-        private const val TILE_WHITE = LuminesVisualTheme.TILE_WHITE
         private const val WHITE = LuminesVisualTheme.WHITE
         private const val MUTED = LuminesVisualTheme.MUTED
         private const val GOLD = LuminesVisualTheme.GOLD
@@ -80,8 +78,14 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private val cogUnitPath = makeCogPath()
     private val particles = ArrayList<Particle>(80)
     private val random = Random(9421)
-    private var orangeTileBitmap: Bitmap? = null
-    private var whiteTileBitmap: Bitmap? = null
+    private val paletteRandom = Random.Default
+    private var activePalette = LuminesVisualTheme.STARTING_PALETTE
+    private val accentColor: Int get() = activePalette.accent
+    private val secondaryColor: Int get() = activePalette.secondary
+    private val accentHighlight: Int get() = activePalette.accentHighlight
+    private val secondaryHighlight: Int get() = activePalette.secondaryHighlight
+    private var firstTileBitmap: Bitmap? = null
+    private var secondTileBitmap: Bitmap? = null
     private var boardBorderShader: Shader? = null
     private var settingsBorderShader: Shader? = null
     private var pauseBorderShader: Shader? = null
@@ -234,6 +238,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private fun syncMusicAndLevel(now: Long) {
         if (engine.level != observedLevel && engine.mode == GameEngine.Mode.PLAYING) {
             observedLevel = engine.level
+            chooseNextPalette()
             background.onLevelChanged(engine.level, now)
             toastText = "LEVEL " + engine.level + "   ·   " + engine.bpm + " BPM"
             toastStartedAt = now
@@ -271,24 +276,24 @@ internal class LuminesView(context: Context, private val background: ProceduralB
 
     private fun buildCachedGraphics(w: Int, h: Int) {
         if (w <= 0 || h <= 0) return
-        orangeTileBitmap?.recycle()
-        whiteTileBitmap?.recycle()
-        orangeTileBitmap = createTileBitmap(
-            LuminesVisualTheme.ORANGE,
-            LuminesVisualTheme.ORANGE_TOP,
-            LuminesVisualTheme.ORANGE_HIGHLIGHT,
-            LuminesVisualTheme.ORANGE_DARK,
+        firstTileBitmap?.recycle()
+        secondTileBitmap?.recycle()
+        firstTileBitmap = createTileBitmap(
+            activePalette.first.color,
+            activePalette.first.top,
+            activePalette.first.highlight,
+            activePalette.first.dark,
         )
-        whiteTileBitmap = createTileBitmap(
-            LuminesVisualTheme.TILE_WHITE,
-            LuminesVisualTheme.TILE_WHITE_TOP,
-            LuminesVisualTheme.TILE_WHITE_HIGHLIGHT,
-            LuminesVisualTheme.TILE_WHITE_DARK,
+        secondTileBitmap = createTileBitmap(
+            activePalette.second.color,
+            activePalette.second.top,
+            activePalette.second.highlight,
+            activePalette.second.dark,
         )
         boardBorderShader = SweepGradient(
             (boardLeft + boardRight) * 0.5f,
             (boardTop + boardBottom) * 0.5f,
-            intArrayOf(TILE_WHITE, LuminesVisualTheme.ORANGE_DARK, ORANGE, LuminesVisualTheme.AMBER, TILE_WHITE),
+            intArrayOf(secondaryHighlight, activePalette.first.dark, accentColor, accentHighlight, secondaryHighlight),
             floatArrayOf(0f, 0.24f, 0.50f, 0.76f, 1f),
         )
         settingsBorderShader = iconBorderShader(headerSettingsHit)
@@ -301,10 +306,23 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val top = hit.centerY() - visibleSize * 0.5f
         return LinearGradient(
             left, top, left + visibleSize, top + visibleSize,
-            intArrayOf(ORANGE, LuminesVisualTheme.AMBER, TILE_WHITE),
+            intArrayOf(accentColor, accentHighlight, secondaryHighlight),
             floatArrayOf(0f, 0.48f, 1f),
             Shader.TileMode.CLAMP,
         )
+    }
+
+    private fun applyPalette(palette: LuminesColorTheme) {
+        if (activePalette == palette) return
+        activePalette = palette
+        buildCachedGraphics(width, height)
+        background.setTheme(palette)
+        invalidate()
+    }
+
+    private fun chooseNextPalette() {
+        val choices = LuminesVisualTheme.LEVEL_PALETTES.filter { it != activePalette }
+        if (choices.isNotEmpty()) applyPalette(choices[paletteRandom.nextInt(choices.size)])
     }
 
     private fun createTileBitmap(color: Int, top: Int, highlight: Int, deep: Int): Bitmap {
@@ -398,7 +416,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         drawButton(
             canvas, startHit, width * 0.5f, h * 0.695f,
             min(width * 0.24f, h * 0.88f), h * 0.09f,
-            "PLAY", ORANGE, true, now, beat,
+            "PLAY", accentColor, true, now, beat,
         )
         drawText(canvas, "SETTINGS", width * 0.5f, h * 0.825f, h * 0.016f, MUTED, Paint.Align.CENTER, true)
         drawText(
@@ -454,7 +472,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         }
         drawText(canvas, "SCORE", width * 0.045f, top + h * 0.01f, h * 0.012f, MUTED, Paint.Align.LEFT, true)
         drawText(canvas, engine.score.toString().padStart(6, '0'), width * 0.045f, top + h * 0.058f, h * 0.041f * scorePulse, WHITE, Paint.Align.LEFT, true, tabular = true)
-        headerDividerPaint.color = withAlpha(LuminesVisualTheme.ORANGE_HIGHLIGHT, 0.30f)
+        headerDividerPaint.color = withAlpha(accentHighlight, 0.30f)
         headerDividerPaint.strokeWidth = max(1f, h * 0.0017f)
         canvas.drawLine(width * 0.192f, top + h * 0.012f, width * 0.192f, top + h * 0.062f, headerDividerPaint)
         drawText(canvas, "BEST", width * 0.22f, top + h * 0.01f, h * 0.011f, MUTED, Paint.Align.LEFT, true)
@@ -513,7 +531,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         canvas.drawRoundRect(rect, size * 0.18f, size * 0.18f, iconButtonFillPaint)
 
         iconButtonBorderPaint.shader = null
-        iconButtonBorderPaint.color = withAlpha(ORANGE, 0.10f)
+        iconButtonBorderPaint.color = withAlpha(accentColor, 0.10f)
         iconButtonBorderPaint.strokeWidth = max(2f, size * 0.12f)
         canvas.drawRoundRect(rect, size * 0.18f, size * 0.18f, iconButtonBorderPaint)
 
@@ -532,7 +550,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
             canvas.drawPath(cogUnitPath, iconPaint)
             iconPaint.color = LuminesVisualTheme.PANEL
             canvas.drawCircle(0f, 0f, 0.32f, iconPaint)
-            iconPaint.color = LuminesVisualTheme.ORANGE_HIGHLIGHT
+            iconPaint.color = accentHighlight
             iconPaint.style = Paint.Style.STROKE
             iconPaint.strokeWidth = 0.09f
             canvas.drawCircle(0f, 0f, 0.30f, iconPaint)
@@ -553,10 +571,10 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private fun drawBoard(canvas: Canvas, now: Long) {
         val boardRadius = cellSize * LuminesVisualTheme.BOARD_CORNER_RATIO
         rect.set(boardLeft, boardTop, boardRight, boardBottom)
-        boardGlowPaint.color = withAlpha(ORANGE, LuminesVisualTheme.BOARD_GLOW_ORANGE_ALPHA)
+        boardGlowPaint.color = withAlpha(accentColor, LuminesVisualTheme.BOARD_GLOW_ORANGE_ALPHA)
         boardGlowPaint.strokeWidth = max(2f, cellSize * LuminesVisualTheme.BOARD_GLOW_ORANGE_WIDTH_RATIO)
         canvas.drawRoundRect(rect, boardRadius, boardRadius, boardGlowPaint)
-        boardGlowPaint.color = withAlpha(TILE_WHITE, LuminesVisualTheme.BOARD_GLOW_WHITE_ALPHA)
+        boardGlowPaint.color = withAlpha(secondaryColor, LuminesVisualTheme.BOARD_GLOW_WHITE_ALPHA)
         boardGlowPaint.strokeWidth = max(1.3f, cellSize * LuminesVisualTheme.BOARD_GLOW_WHITE_WIDTH_RATIO)
         canvas.drawRoundRect(rect, boardRadius, boardRadius, boardGlowPaint)
 
@@ -609,7 +627,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
 
     private fun drawCell(canvas: Canvas, left: Float, top: Float, size: Float, colorIndex: Int, opacity: Float = 1f) {
         if (colorIndex == GameEngine.EMPTY) return
-        val bitmap = if (colorIndex == GameEngine.CYAN) orangeTileBitmap else whiteTileBitmap
+        val bitmap = if (colorIndex == GameEngine.CYAN) firstTileBitmap else secondTileBitmap
         if (bitmap == null || bitmap.isRecycled) return
         val bleed = size * LuminesVisualTheme.TILE_BLEED_RATIO
         rect.set(left - bleed, top - bleed, left + size + bleed, top + size + bleed)
@@ -619,7 +637,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     }
 
     private fun drawGhostCell(canvas: Canvas, left: Float, top: Float, size: Float, colorIndex: Int) {
-        val color = if (colorIndex == GameEngine.CYAN) ORANGE else TILE_WHITE
+        val color = if (colorIndex == GameEngine.CYAN) accentColor else secondaryColor
         val radius = size * LuminesVisualTheme.TILE_CORNER_RATIO
         rect.set(left, top, left + size, top + size)
         fill.color = withAlpha(color, 0.12f)
@@ -744,20 +762,20 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val scanX = boardLeft + progress * cellSize
         val beatPhase = (engine.sweepProgress * 0.5f) % 1f
         val pulse = if (reduceMotion) 0.45f else 0.5f + 0.5f * kotlin.math.cos(beatPhase * Math.PI * 2.0).toFloat()
-        fill.color = withAlpha(ORANGE, 0.022f + pulse * 0.018f)
+        fill.color = withAlpha(accentColor, 0.022f + pulse * 0.018f)
         canvas.drawRect(scanX - cellSize * 1.12f, boardTop, scanX - cellSize * 0.26f, boardBottom, fill)
-        fill.color = withAlpha(ORANGE, 0.06f + pulse * 0.025f)
+        fill.color = withAlpha(accentColor, 0.06f + pulse * 0.025f)
         canvas.drawRect(scanX - cellSize * 0.27f, boardTop, scanX - cellSize * 0.10f, boardBottom, fill)
-        fill.color = withAlpha(ORANGE, 0.11f + pulse * 0.06f)
+        fill.color = withAlpha(accentColor, 0.11f + pulse * 0.06f)
         canvas.drawRect(scanX - cellSize * 0.11f, boardTop, scanX + cellSize * 0.11f, boardBottom, fill)
-        fill.color = withAlpha(ORANGE, 0.26f + pulse * 0.10f)
+        fill.color = withAlpha(accentColor, 0.26f + pulse * 0.10f)
         canvas.drawRect(scanX - cellSize * 0.045f, boardTop, scanX + cellSize * 0.045f, boardBottom, fill)
         fill.color = withAlpha(WHITE, 0.90f)
         canvas.drawRect(scanX - max(1.2f, cellSize * 0.012f), boardTop, scanX + max(1.2f, cellSize * 0.012f), boardBottom, fill)
-        fill.color = withAlpha(ORANGE, 0.10f + pulse * 0.04f)
+        fill.color = withAlpha(accentColor, 0.10f + pulse * 0.04f)
         canvas.drawCircle(scanX, boardTop, cellSize * 0.24f, fill)
         canvas.drawCircle(scanX, boardBottom, cellSize * 0.24f, fill)
-        fill.color = withAlpha(ORANGE, 0.88f)
+        fill.color = withAlpha(accentColor, 0.88f)
         canvas.drawCircle(scanX, boardTop, cellSize * 0.10f, fill)
         canvas.drawCircle(scanX, boardBottom, cellSize * 0.10f, fill)
         fill.color = withAlpha(WHITE, 0.96f)
@@ -781,7 +799,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         fill.color = LuminesVisualTheme.SWEEP_TRACK
         rect.set(boardLeft, meterY, boardRight, meterY + meterHeight)
         canvas.drawRoundRect(rect, meterHeight, meterHeight, fill)
-        fill.color = TILE_WHITE
+        fill.color = secondaryColor
         rect.set(boardLeft, meterY, boardLeft + cellSize * progress, meterY + meterHeight)
         canvas.drawRoundRect(rect, meterHeight, meterHeight, fill)
         fill.color = withAlpha(WHITE, 0.72f)
@@ -830,11 +848,11 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val sideGap = height * 0.035f
         val lineY = statusY - height * 0.006f
         footerLinePaint.strokeWidth = max(1f, height * 0.0016f)
-        footerLinePaint.color = withAlpha(ORANGE, 0.10f)
+        footerLinePaint.color = withAlpha(accentColor, 0.10f)
         canvas.drawLine(width * 0.08f, lineY, center - textWidth * 0.5f - sideGap, lineY, footerLinePaint)
         canvas.drawLine(center + textWidth * 0.5f + sideGap, lineY, width * 0.92f, lineY, footerLinePaint)
         footerLinePaint.strokeWidth = max(1f, height * 0.0022f)
-        footerLinePaint.color = withAlpha(ORANGE, 0.30f)
+        footerLinePaint.color = withAlpha(accentColor, 0.30f)
         canvas.drawLine(width * 0.36f, lineY, center - textWidth * 0.5f - sideGap, lineY, footerLinePaint)
         canvas.drawLine(center + textWidth * 0.5f + sideGap, lineY, width * 0.64f, lineY, footerLinePaint)
         drawText(canvas, status, center, statusY, fontSize, MUTED, Paint.Align.CENTER, true)
@@ -847,7 +865,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
     private fun drawMark(canvas: Canvas, left: Float, top: Float, size: Float) {
         val gap = size * 0.04f
         val tile = (size - gap) * 0.5f
-        val colors = intArrayOf(ORANGE, TILE_WHITE, TILE_WHITE, ORANGE)
+        val colors = intArrayOf(LuminesVisualTheme.ORANGE, LuminesVisualTheme.TILE_WHITE, LuminesVisualTheme.TILE_WHITE, LuminesVisualTheme.ORANGE)
         for (index in colors.indices) {
             val x = left + (index % 2) * (tile + gap)
             val y = top + (index / 2) * (tile + gap)
@@ -874,7 +892,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
 
         val buttonWidth = card.width() * 0.62f
         val buttonHeight = height * 0.075f
-        drawButton(canvas, resumeHit, width * 0.5f, card.top + card.height() * 0.59f, buttonWidth, buttonHeight, "RESUME", ORANGE, true, now)
+        drawButton(canvas, resumeHit, width * 0.5f, card.top + card.height() * 0.59f, buttonWidth, buttonHeight, "RESUME", accentColor, true, now)
         drawButton(canvas, pauseSettingsHit, width * 0.5f, card.top + card.height() * 0.74f, buttonWidth, buttonHeight, "SETTINGS", PANEL_LIGHT, false, now)
         drawButton(canvas, restartHit, width * 0.5f, card.top + card.height() * 0.89f, buttonWidth, buttonHeight, "RESTART", PANEL_LIGHT, false, now)
     }
@@ -898,9 +916,9 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val logoSize = height * 0.075f
         drawMark(canvas, width * 0.5f - logoSize * 0.5f, card.top + card.height() * 0.10f, logoSize)
         drawText(canvas, "GAME OVER", width * 0.5f, card.top + card.height() * 0.39f, height * 0.044f, WHITE, Paint.Align.CENTER, true)
-        drawText(canvas, "SCORE  " + engine.score.toString().padStart(6, '0'), width * 0.5f, card.top + card.height() * 0.51f, height * 0.021f, ORANGE, Paint.Align.CENTER, true)
+        drawText(canvas, "SCORE  " + engine.score.toString().padStart(6, '0'), width * 0.5f, card.top + card.height() * 0.51f, height * 0.021f, accentColor, Paint.Align.CENTER, true)
         drawText(canvas, "BEST  " + engine.best.toString().padStart(6, '0') + "    ·    " + engine.squaresCleared + " SQUARES CLEARED", width * 0.5f, card.top + card.height() * 0.60f, height * 0.015f, MUTED, Paint.Align.CENTER, true)
-        drawButton(canvas, startHit, width * 0.5f, card.top + card.height() * 0.79f, card.width() * 0.55f, height * 0.095f, "PLAY AGAIN", ORANGE, true, now)
+        drawButton(canvas, startHit, width * 0.5f, card.top + card.height() * 0.79f, card.width() * 0.55f, height * 0.095f, "PLAY AGAIN", accentColor, true, now)
     }
 
     private fun drawSettingsOverlay(canvas: Canvas, now: Long) {
@@ -918,32 +936,32 @@ internal class LuminesView(context: Context, private val background: ProceduralB
 
         val musicY = card.top + card.height() * 0.26f
         drawText(canvas, "MUSIC", labelX, musicY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
-        drawToggle(canvas, musicToggleHit, toggleCenterX, musicY, musicEnabled, ORANGE)
+        drawToggle(canvas, musicToggleHit, toggleCenterX, musicY, musicEnabled, accentColor)
         musicToggleHit.set(card.left + card.width() * 0.10f, musicY - height * 0.05f, card.right - card.width() * 0.10f, musicY + height * 0.05f)
-        drawText(canvas, if (musicEnabled) "ON" else "OFF", statusX, musicY + height * 0.006f, height * 0.012f, if (musicEnabled) ORANGE else MUTED, Paint.Align.RIGHT, true)
+        drawText(canvas, if (musicEnabled) "ON" else "OFF", statusX, musicY + height * 0.006f, height * 0.012f, if (musicEnabled) accentColor else MUTED, Paint.Align.RIGHT, true)
         drawText(canvas, "D MINOR FOCUS  ·  SOURCE TEMPO", labelX, card.top + card.height() * 0.315f, height * 0.0125f, MUTED, Paint.Align.LEFT, false)
         val musicVolumeLabelY = card.top + card.height() * 0.375f
         drawText(canvas, "MUSIC VOLUME", labelX, musicVolumeLabelY, height * 0.015f, WHITE, Paint.Align.LEFT, true)
-        drawText(canvas, (musicVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, musicVolumeLabelY, height * 0.015f, ORANGE, Paint.Align.RIGHT, true)
-        drawVolumeSlider(canvas, musicVolumeHit, musicVolumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.425f, musicVolume, ORANGE)
+        drawText(canvas, (musicVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, musicVolumeLabelY, height * 0.015f, accentColor, Paint.Align.RIGHT, true)
+        drawVolumeSlider(canvas, musicVolumeHit, musicVolumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.425f, musicVolume, accentColor)
 
         val effectsY = card.top + card.height() * 0.525f
         drawText(canvas, "SOUND EFFECTS", labelX, effectsY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
-        drawToggle(canvas, sfxToggleHit, toggleCenterX, effectsY, sfxEnabled, ORANGE)
+        drawToggle(canvas, sfxToggleHit, toggleCenterX, effectsY, sfxEnabled, accentColor)
         sfxToggleHit.set(card.left + card.width() * 0.10f, effectsY - height * 0.05f, card.right - card.width() * 0.10f, effectsY + height * 0.05f)
-        drawText(canvas, if (sfxEnabled) "ON" else "OFF", statusX, effectsY + height * 0.006f, height * 0.012f, if (sfxEnabled) ORANGE else MUTED, Paint.Align.RIGHT, true)
+        drawText(canvas, if (sfxEnabled) "ON" else "OFF", statusX, effectsY + height * 0.006f, height * 0.012f, if (sfxEnabled) accentColor else MUTED, Paint.Align.RIGHT, true)
         val effectsVolumeLabelY = card.top + card.height() * 0.625f
         drawText(canvas, "EFFECTS VOLUME", labelX, effectsVolumeLabelY, height * 0.015f, WHITE, Paint.Align.LEFT, true)
-        drawText(canvas, (sfxVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, effectsVolumeLabelY, height * 0.015f, ORANGE, Paint.Align.RIGHT, true)
-        drawVolumeSlider(canvas, volumeHit, volumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.675f, sfxVolume, ORANGE)
+        drawText(canvas, (sfxVolume * 100f).toInt().toString() + "%", card.right - card.width() * 0.13f, effectsVolumeLabelY, height * 0.015f, accentColor, Paint.Align.RIGHT, true)
+        drawVolumeSlider(canvas, volumeHit, volumeTrack, sliderLeft, sliderRight, card.top + card.height() * 0.675f, sfxVolume, accentColor)
 
         val motionY = card.top + card.height() * 0.77f
         drawText(canvas, "REDUCE MOTION", labelX, motionY + height * 0.006f, height * 0.019f, WHITE, Paint.Align.LEFT, true)
         drawText(canvas, "CALMER VISUAL EFFECTS", labelX, motionY + height * 0.03f, height * 0.011f, MUTED, Paint.Align.LEFT, false)
-        drawToggle(canvas, motionToggleHit, toggleCenterX, motionY, reduceMotion, TILE_WHITE)
+        drawToggle(canvas, motionToggleHit, toggleCenterX, motionY, reduceMotion, secondaryColor)
         motionToggleHit.set(card.left + card.width() * 0.10f, motionY - height * 0.05f, card.right - card.width() * 0.10f, motionY + height * 0.05f)
         drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.875f, card.width() * 0.48f, height * 0.060f, "HOW TO PLAY", PANEL_LIGHT, false, now)
-        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.96f, card.width() * 0.43f, height * 0.064f, "DONE", ORANGE, true, now)
+        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.96f, card.width() * 0.43f, height * 0.064f, "DONE", accentColor, true, now)
     }
 
     private fun drawVolumeSlider(
@@ -985,7 +1003,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val right = width * 0.68f
         rows.forEachIndexed { index, row ->
             val y = height * (0.39f + index * 0.075f)
-            drawText(canvas, row.first, left, y, height * 0.016f, ORANGE, Paint.Align.LEFT, true)
+            drawText(canvas, row.first, left, y, height * 0.016f, accentColor, Paint.Align.LEFT, true)
             drawText(canvas, row.second, right, y, height * 0.016f, WHITE, Paint.Align.RIGHT, true)
         }
         drawButton(canvas, tutorialBackHit, width * 0.5f, height * 0.86f, width * 0.25f, height * 0.075f, "BACK TO SETTINGS", PANEL_LIGHT, false, now)
@@ -1060,7 +1078,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
         val rise = if (reduceMotion) 0f else (1f - kotlin.math.exp(-age / 110f)) * height * 0.014f
         val pop = if (reduceMotion) 1f else 1f + 0.10f * kotlin.math.exp(-age / 125f)
         val y = boardTop - height * 0.005f - rise
-        val color = if (toastText.startsWith("LEVEL ")) ORANGE else GOLD
+        val color = if (toastText.startsWith("LEVEL ")) accentColor else GOLD
         drawText(canvas, toastText, width * 0.5f, y, height * 0.022f * pop, withAlpha(color, alpha), Paint.Align.CENTER, true)
     }
 
@@ -1142,7 +1160,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
                 if (event.value == 0) audio.play(GameAudio.Cue.LAND)
                 val centerX = boardLeft + (event.x + 1f) * cellSize
                 val centerY = boardTop + (event.y + 1f) * cellSize
-                spawnBurst(centerX, centerY, if (event.colors.firstOrNull() == GameEngine.PINK) TILE_WHITE else ORANGE, if (event.value == 1) 8 else 3, if (event.value == 1) 1.35f else 0.62f)
+                spawnBurst(centerX, centerY, if (event.colors.firstOrNull() == GameEngine.PINK) secondaryColor else accentColor, if (event.value == 1) 8 else 3, if (event.value == 1) 1.35f else 0.62f)
                 if (event.value == 0) shake = min(1f, shake + 0.025f)
                 invalidate()
             }
@@ -1168,7 +1186,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
                 for (cell in event.cells) {
                     val cx = boardLeft + (cell.x + 0.5f) * cellSize
                     val cy = boardTop + (cell.y + 0.5f) * cellSize
-                    spawnBurst(cx, cy, if (cell.color == GameEngine.PINK) TILE_WHITE else ORANGE, 5)
+                    spawnBurst(cx, cy, if (cell.color == GameEngine.PINK) secondaryColor else accentColor, 5)
                 }
                 if (!reduceMotion && now - clearFlashAt >= 350L) clearFlashAt = now
                 scorePopAt = now
@@ -1514,6 +1532,7 @@ internal class LuminesView(context: Context, private val background: ProceduralB
                 toastStartedAt = 0L
                 clearFlashAt = 0L
                 scorePopAt = 0L
+                applyPalette(LuminesVisualTheme.STARTING_PALETTE)
                 observedLevel = 1
                 background.onNewRun(nowMillis)
                 engine.start(nowMillis)

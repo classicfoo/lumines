@@ -1,5 +1,23 @@
 package com.classicfoo.lumines
 
+internal data class LuminesTileStyle(
+    val color: Int,
+    val top: Int,
+    val highlight: Int,
+    val dark: Int,
+)
+
+internal data class LuminesColorTheme(
+    val name: String,
+    val first: LuminesTileStyle,
+    val second: LuminesTileStyle,
+) {
+    val accent: Int get() = first.color
+    val secondary: Int get() = second.color
+    val accentHighlight: Int get() = first.highlight
+    val secondaryHighlight: Int get() = second.highlight
+}
+
 /** Shared palette and scale rules for the procedural Lumines presentation. */
 internal object LuminesVisualTheme {
     const val BACKGROUND = 0xFF050403.toInt()
@@ -28,6 +46,22 @@ internal object LuminesVisualTheme {
     const val WHITE = 0xFFFFF8EF.toInt()
     const val MUTED = 0xFFB8A796.toInt()
 
+    val STARTING_PALETTE = LuminesColorTheme(
+        "Orange and white",
+        LuminesTileStyle(ORANGE, ORANGE_TOP, ORANGE_HIGHLIGHT, ORANGE_DARK),
+        LuminesTileStyle(TILE_WHITE, TILE_WHITE_TOP, TILE_WHITE_HIGHLIGHT, TILE_WHITE_DARK),
+    )
+
+    val LEVEL_PALETTES = listOf(
+        STARTING_PALETTE,
+        palette("Cyan and pink", 0xFF18D9E6.toInt(), 0xFFFF55A8.toInt()),
+        palette("Lime and violet", 0xFFB8E84A.toInt(), 0xFF9F79FF.toInt()),
+        palette("Blue and coral", 0xFF4EA9FF.toInt(), 0xFFFF8067.toInt()),
+        palette("Mint and fuchsia", 0xFF37D9AE.toInt(), 0xFFE951B4.toInt()),
+        palette("Gold and periwinkle", 0xFFFFD34F.toInt(), 0xFF7384FF.toInt()),
+        palette("Rose and aqua", 0xFFFF6174.toInt(), 0xFF43D8D0.toInt()),
+    )
+
     const val TILE_FILL_RATIO = 0.92f
     const val TILE_CORNER_RATIO = 0.07f
     const val TILE_BORDER_RATIO = 0.015f
@@ -53,4 +87,26 @@ internal object LuminesVisualTheme {
     const val COMBO_PULSE_DECAY_MS = 1_650f
     const val LEVEL_PULSE_DECAY_MS = 1_350f
     const val LEVEL_COLOR_TRANSITION_MS = 1_800f
+
+    private fun palette(name: String, first: Int, second: Int) = LuminesColorTheme(
+        name,
+        coloredTile(first),
+        coloredTile(second),
+    )
+
+    private fun coloredTile(color: Int) = LuminesTileStyle(
+        color = color,
+        top = blend(color, 0xFFFFFFFF.toInt(), 0.30f),
+        highlight = blend(color, 0xFFFFFFFF.toInt(), 0.62f),
+        dark = blend(color, 0xFF000000.toInt(), 0.24f),
+    )
+
+    private fun blend(color: Int, target: Int, amount: Float): Int {
+        fun channel(shift: Int): Int {
+            val start = color ushr shift and 0xFF
+            val end = target ushr shift and 0xFF
+            return (start + (end - start) * amount).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
+    }
 }

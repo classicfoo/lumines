@@ -31,6 +31,8 @@ internal data class ProceduralBackgroundTheme(
     val amber: Int,
     val cream: Int,
     val white: Int,
+    val orangeHighlight: Int,
+    val creamHighlight: Int,
     val ribbonCount: Int = 6,
     val motionSpeed: Float = 1f,
     val distortion: Float = 1f,
@@ -63,7 +65,7 @@ internal interface ProceduralBackgroundSkin {
 
 internal class ProceduralBackgroundView(context: Context) : View(context) {
     private var quality = BackgroundQuality.MEDIUM
-    private var skin: ProceduralBackgroundSkin = RibbonBackgroundSkin()
+    private var skin: ProceduralBackgroundSkin = RibbonBackgroundSkin(LuminesVisualTheme.STARTING_PALETTE)
     private val frame = ProceduralBackgroundFrame()
     private var beatPhase = 0f
     private var bpm = GameEngine.START_BPM
@@ -106,6 +108,10 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
         skin = value
         if (width > 0 && height > 0) skin.onSurfaceChanged(width, height, quality)
         invalidate()
+    }
+
+    fun setTheme(palette: LuminesColorTheme) {
+        setSkin(RibbonBackgroundSkin(palette))
     }
 
     fun updateGameState(
@@ -265,14 +271,16 @@ internal class ProceduralBackgroundView(context: Context) : View(context) {
     }
 }
 
-private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
+private class RibbonBackgroundSkin(palette: LuminesColorTheme) : ProceduralBackgroundSkin {
     private val theme = ProceduralBackgroundTheme(
         base = LuminesVisualTheme.BACKGROUND,
         deep = LuminesVisualTheme.BACKGROUND_DEEP,
-        orange = LuminesVisualTheme.ORANGE,
-        amber = LuminesVisualTheme.AMBER,
-        cream = LuminesVisualTheme.TILE_WHITE,
-        white = LuminesVisualTheme.WHITE,
+        orange = palette.first.color,
+        amber = palette.first.highlight,
+        cream = palette.second.color,
+        white = palette.second.highlight,
+        orangeHighlight = palette.first.highlight,
+        creamHighlight = palette.second.highlight,
     )
     private var shaderRenderer: ShaderRenderer? = null
     private var width = 0
@@ -374,7 +382,7 @@ private class RibbonBackgroundSkin : ProceduralBackgroundSkin {
             fallbackStroke.color = withAlpha(color, 0.35f * active)
             fallbackStroke.strokeWidth = coreWidth * 0.92f
             canvas.drawPath(ribbonPath, fallbackStroke)
-            fallbackStroke.color = withAlpha(if (ribbon % 2 == 0) LuminesVisualTheme.ORANGE_HIGHLIGHT else LuminesVisualTheme.TILE_WHITE_HIGHLIGHT, 0.54f * active)
+            fallbackStroke.color = withAlpha(if (ribbon % 2 == 0) theme.orangeHighlight else theme.creamHighlight, 0.54f * active)
             fallbackStroke.strokeWidth = max(1f, coreWidth * 0.11f)
             canvas.drawPath(ribbonPath, fallbackStroke)
         }
