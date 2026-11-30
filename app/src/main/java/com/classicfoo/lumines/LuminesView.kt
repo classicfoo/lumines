@@ -819,7 +819,7 @@ internal class LuminesView(context: Context) : View(context) {
     private fun drawFooter(canvas: Canvas) {
         val statusY = height * 0.972f
         val combo = if (engine.comboStreak > 0) "    •    COMBO ×" + engine.comboStreak else ""
-        val status = "LEVEL " + engine.level + "    •    SWEEP " + (engine.completedSweeps + 1) + "    •    " + engine.bpm + " BPM" + combo
+        val status = "LEVEL " + engine.level + "    •    SQUARES " + engine.squaresClearedInLevel + "/" + engine.squaresRequiredForNextLevel + "    •    " + engine.bpm + " BPM" + combo
         val fontSize = height * 0.014f
         textPaint.textSize = fontSize
         textPaint.typeface = Typeface.create("sans-serif", Typeface.BOLD)

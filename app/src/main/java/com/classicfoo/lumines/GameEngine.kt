@@ -34,8 +34,17 @@ internal class GameEngine(
         const val CYAN = 0
         const val PINK = 1
         const val START_BPM = 108
-        private const val MAX_BPM = 156
+        private const val MIN_BPM = 105
+        private const val MAX_BPM = 140
+        private const val BPM_RISE_PER_LEVEL = 2
+        private const val BPM_VARIATION = 3
         private const val BEATS_PER_SWEEP = 8
+        private const val START_GRAVITY_INTERVAL_MS = 760f
+        private const val MIN_GRAVITY_INTERVAL_MS = 420f
+        private const val GRAVITY_INTERVAL_STEP_MS = 28f
+        private const val GRAVITY_VARIATION_MS = 30
+        private const val START_LEVEL_CLEAR_GOAL = 4
+        private const val MAX_LEVEL_CLEAR_GOAL = 8
     }
 
     private val random = Random()
@@ -46,6 +55,7 @@ internal class GameEngine(
     private var currentPiece: Piece? = null
     private var gravityElapsed = 0f
     private var sweepElapsed = 0f
+    private var activeGravityIntervalMillis = START_GRAVITY_INTERVAL_MS
     private var lastFrameMillis = 0L
     private var squaresClearedThisSweep = 0
 
@@ -55,14 +65,20 @@ internal class GameEngine(
         private set
     var best = initialBest
         private set
+    var level = 1
+        private set
+    var bpm = START_BPM
+        private set
     var completedSweeps = 0
         private set
     var squaresCleared = 0
         private set
+    var squaresClearedInLevel = 0
+        private set
     var comboStreak = 0
         private set
-    val level: Int get() = completedSweeps / 3 + 1
-    val bpm: Int get() = (START_BPM + (completedSweeps / 3) * 4).coerceAtMost(MAX_BPM)
+    val squaresRequiredForNextLevel: Int
+        get() = (START_LEVEL_CLEAR_GOAL + (level - 1) / 3).coerceAtMost(MAX_LEVEL_CLEAR_GOAL)
     val piece: Piece? get() = currentPiece
     val previewColors: IntArray get() = nextColors
     val sweepProgress: Float
@@ -85,12 +101,17 @@ internal class GameEngine(
         for (row in board) row.fill(EMPTY)
         marks.clear()
         score = 0
+        level = 1
+        bpm = START_BPM
         completedSweeps = 0
         squaresCleared = 0
+        squaresClearedInLevel = 0
         squaresClearedThisSweep = 0
         comboStreak = 0
         sweepElapsed = 0f
         gravityElapsed = 0f
+        activeGravityIntervalMillis = START_GRAVITY_INTERVAL_MS
+        chooseLevelPace()
         currentColors = randomColors()
         nextColors = randomColors()
         lastFrameMillis = nowMillis
@@ -185,7 +206,26 @@ internal class GameEngine(
         lockPiece(hardDrop = didDrop)
     }
 
-    private fun gravityIntervalMillis(): Float = max(170f, 800f - (level - 1) * 42f)
+    private fun gravityIntervalMillis(): Float = activeGravityIntervalMillis
+
+    private fun chooseLevelPace() {
+        val sweepFraction = (sweepElapsed / sweepDurationMillis()).coerceIn(0f, 1f)
+        val gravityFraction = (gravityElapsed / activeGravityIntervalMillis).coerceIn(0f, 1f)
+
+        val baseBpm = (START_BPM + (level - 1) * BPM_RISE_PER_LEVEL).coerceAtMost(MAX_BPM)
+        bpm = (baseBpm + random.nextInt(BPM_VARIATION * 2 + 1) - BPM_VARIATION)
+            .coerceIn(MIN_BPM, MAX_BPM)
+
+        val baseGravityInterval = max(
+            MIN_GRAVITY_INTERVAL_MS,
+            START_GRAVITY_INTERVAL_MS - (level - 1) * GRAVITY_INTERVAL_STEP_MS,
+        )
+        activeGravityIntervalMillis = (baseGravityInterval + random.nextInt(GRAVITY_VARIATION_MS * 2 + 1) - GRAVITY_VARIATION_MS)
+            .coerceAtLeast(MIN_GRAVITY_INTERVAL_MS)
+
+        sweepElapsed = sweepFraction * sweepDurationMillis()
+        gravityElapsed = gravityFraction * activeGravityIntervalMillis
+    }
 
     private fun sweepDurationMillis(): Float = BEATS_PER_SWEEP * 60_000f / bpm
 
@@ -312,6 +352,12 @@ internal class GameEngine(
             val squareCount = ready.size
             squaresCleared += squareCount
             squaresClearedThisSweep += squareCount
+            squaresClearedInLevel += squareCount
+            while (squaresClearedInLevel >= squaresRequiredForNextLevel) {
+                squaresClearedInLevel -= squaresRequiredForNextLevel
+                level += 1
+                chooseLevelPace()
+            }
             val points = squareCount * 100 + removed.size * 20
             addScore(points)
             onEvent(Event(EventType.CLEARED, cells = clearedCells, value = squareCount, points = points))
