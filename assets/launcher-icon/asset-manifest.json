@@ -6,7 +6,7 @@
         "kind": "procedural",
         "tool": "tools/generate_launcher_icons.py",
         "created": "2026-11-30",
-        "details": "Procedurally drawn from the user's supplied Neon Crystal design brief and reference image; no third-party artwork or image model was used."
+        "details": "Procedurally drawn from the existing four-tile crystal icon design using LuminesVisualTheme.kt: background #120B07 to #050403, orange #FFC46B to #F47C20 to #C9520B, and ivory #FFFFFF to #F0ECE4 to #C8BFB2. No third-party artwork or image model was used."
       },
       "license": "Project-authored from the user-provided design specification; no third-party license or attribution required.",
       "outputs": [
@@ -36,8 +36,8 @@
           "xxhdpi": "144x144",
           "xxxhdpi": "192x192"
         },
-        "asset_report": "passed with alpha and dimensions checked",
-        "android_build": "./gradlew :app:assembleDebug passed"
+        "asset_report": "passed for all six density outputs, both adaptive layers, four requested preview sizes, and three adaptive mask previews",
+        "android_build": ":app:processDebugResources passed; :app:assembleDebug fails on unresolved theme references in LuminesView.kt"
       }
     }
   ]

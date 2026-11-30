@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Lumines' adaptive and legacy launcher icons from the approved brief.
+"""Generate Lumines' adaptive and legacy launcher icons from the current game palette.
 
 All geometry and colors are authored here; no external artwork is used.
 """
@@ -22,19 +22,19 @@ TILE_RADIUS = 6.0
 GLOW_SIGMA = 5.0
 GLOW_ALPHA = 128
 
-BACKGROUND_STOPS = [(0.0, "#172139"), (1.0, "#030610")]
-CYAN_STOPS = [(0.0, "#A5F7FF"), (0.30, "#30DFF5"), (1.0, "#078BBE")]
-PINK_STOPS = [(0.0, "#FFB4E4"), (0.30, "#FF4DB5"), (1.0, "#C21A83")]
-CYAN_GLOW = "#30DFF5"
-PINK_GLOW = "#FF4DB5"
-CYAN_BORDER = "#A5F7FF"
-PINK_BORDER = "#FFB4E4"
+BACKGROUND_STOPS = [(0.0, "#120B07"), (1.0, "#050403")]
+ORANGE_STOPS = [(0.0, "#FFC46B"), (0.30, "#F47C20"), (1.0, "#C9520B")]
+IVORY_STOPS = [(0.0, "#FFFFFF"), (0.30, "#F0ECE4"), (1.0, "#C8BFB2")]
+ORANGE_GLOW = "#F47C20"
+IVORY_GLOW = "#F0ECE4"
+ORANGE_BORDER = "#FFE5BF"
+IVORY_BORDER = "#FFFCF6"
 
 TILES = [
-    (27.0, 27.0, CYAN_STOPS, CYAN_BORDER, CYAN_GLOW),
-    (82.0, 27.0, PINK_STOPS, PINK_BORDER, PINK_GLOW),
-    (27.0, 82.0, PINK_STOPS, PINK_BORDER, PINK_GLOW),
-    (82.0, 82.0, CYAN_STOPS, CYAN_BORDER, CYAN_GLOW),
+    (27.0, 27.0, ORANGE_STOPS, ORANGE_BORDER, ORANGE_GLOW),
+    (82.0, 27.0, IVORY_STOPS, IVORY_BORDER, IVORY_GLOW),
+    (27.0, 82.0, IVORY_STOPS, IVORY_BORDER, IVORY_GLOW),
+    (82.0, 82.0, ORANGE_STOPS, ORANGE_BORDER, ORANGE_GLOW),
 ]
 
 # The source tile field spans 106 logical units. Scaling it to 66 dp places all
