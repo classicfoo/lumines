@@ -22,7 +22,10 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
-internal class LuminesView(context: Context) : View(context) {
+internal class LuminesView(
+    context: Context,
+    private val onCheckForUpdates: () -> Unit,
+) : View(context) {
     private enum class GestureAxis { UNDECIDED, HORIZONTAL, VERTICAL }
     private enum class GameAction {
         MOVE_LEFT, MOVE_RIGHT, ROTATE_LEFT, ROTATE_RIGHT, HARD_DROP, SWAP_COLORS, PAUSE, RESUME, START
@@ -119,6 +122,7 @@ internal class LuminesView(context: Context) : View(context) {
     private val restartConfirmHit = RectF()
     private val settingsDoneHit = RectF()
     private val settingsTutorialHit = RectF()
+    private val settingsUpdateHit = RectF()
     private val tutorialBackHit = RectF()
     private val sfxToggleHit = RectF()
     private val motionToggleHit = RectF()
@@ -128,6 +132,7 @@ internal class LuminesView(context: Context) : View(context) {
     private val volumeTrack = RectF()
 
     private var settingsOpen = false
+    private var updateButtonLabel = "CHECK FOR UPDATES"
     private var tutorialOpen = false
     private var restartConfirmOpen = false
     private var resumeAfterSettings = false
@@ -940,8 +945,9 @@ internal class LuminesView(context: Context) : View(context) {
         drawText(canvas, "CALMER VISUAL EFFECTS", labelX, motionY + height * 0.03f, height * 0.011f, MUTED, Paint.Align.LEFT, false)
         drawToggle(canvas, motionToggleHit, toggleCenterX, motionY, reduceMotion, secondaryColor)
         motionToggleHit.set(card.left + card.width() * 0.10f, motionY - height * 0.05f, card.right - card.width() * 0.10f, motionY + height * 0.05f)
-        drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.875f, card.width() * 0.48f, height * 0.060f, "HOW TO PLAY", PANEL_LIGHT, false, now)
-        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.96f, card.width() * 0.43f, height * 0.064f, "DONE", accentColor, true, now)
+        drawButton(canvas, settingsUpdateHit, width * 0.5f, card.top + card.height() * 0.84f, card.width() * 0.56f, height * 0.056f, updateButtonLabel, PANEL_LIGHT, false, now)
+        drawButton(canvas, settingsTutorialHit, width * 0.5f, card.top + card.height() * 0.91f, card.width() * 0.48f, height * 0.056f, "HOW TO PLAY", PANEL_LIGHT, false, now)
+        drawButton(canvas, settingsDoneHit, width * 0.5f, card.top + card.height() * 0.978f, card.width() * 0.43f, height * 0.060f, "DONE", accentColor, true, now)
     }
 
     private fun drawVolumeSlider(
@@ -1332,8 +1338,17 @@ internal class LuminesView(context: Context) : View(context) {
                 audio.play(GameAudio.Cue.UI)
                 invalidate()
             }
+            settingsUpdateHit.contains(x, y) -> {
+                audio.play(GameAudio.Cue.UI)
+                onCheckForUpdates()
+            }
             settingsDoneHit.contains(x, y) -> closeSettings(now)
         }
+    }
+
+    fun setUpdateButtonLabel(label: String) {
+        updateButtonLabel = label
+        postInvalidateOnAnimation()
     }
 
     private fun handleTutorialTap(x: Float, y: Float, now: Long) {
